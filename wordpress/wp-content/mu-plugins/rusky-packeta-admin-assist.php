@@ -116,6 +116,103 @@ function rpaa_render_packeta_admin_assist(): void {
                 panel.appendChild(list);
                 container.appendChild(panel);
 
+                // The review screen removes WooCommerce's Update control. The
+                // Packeta submission link does not submit this form either.
+                // Use Packeta's own validated save endpoint before following it.
+                var saveButton = document.createElement('button');
+                saveButton.type = 'button';
+                saveButton.className = 'button';
+                saveButton.textContent = 'Сохранить вес';
+                panel.appendChild(saveButton);
+                var saveStatus = document.createElement('p');
+                saveStatus.setAttribute('role', 'status');
+                panel.appendChild(saveStatus);
+                var saving = false;
+                var submitLink = metabox.querySelector('a[href*="packetery_action=submit_packet"]');
+                var submitUrl = submitLink ? submitLink.href : '';
+
+                function fieldValue(name) {
+                    var input = form.querySelector('[name="' + name + '"]');
+                    return input ? input.value : '';
+                }
+
+                async function saveParameters(submitUrl) {
+                    if (saving) {
+                        return;
+                    }
+                    var weight = Number(fieldValue('packeteryWeight').replace(',', '.'));
+                    if (!Number.isFinite(weight) || weight <= 0) {
+                        saveStatus.textContent = 'Укажите вес больше 0 кг. Отправление не создано.';
+                        return;
+                    }
+                    // This endpoint saves parcel parameters, not the pickup point.
+                    if (String(fieldValue('packetery_point_id')) !== String(savedData.point_id || '')) {
+                        saveStatus.textContent = 'Пункт выдачи изменён. Сохраните его через редактирование Packeta в списке заказов перед отправкой.';
+                        return;
+                    }
+                    saving = true;
+                    saveButton.disabled = true;
+                    saveStatus.textContent = 'Сохраняем данные Packeta…';
+                    var controls = Array.from(metabox.querySelectorAll('input, select, button'));
+                    var disabledStates = controls.map(function(input) { return input.disabled; });
+                    var body = new URLSearchParams();
+                    body.set('orderId', <?php echo wp_json_encode($order_id); ?>);
+                    [
+                        'packeteryWeight', 'packeteryOriginalWeight', 'packeteryLength',
+                        'packeteryWidth', 'packeteryHeight', 'packeteryCOD',
+                        'packeteryCalculatedCod', 'packeteryValue', 'packeteryCalculatedValue',
+                        'packeteryDeliverOn'
+                    ].forEach(function(name) {
+                        var value = fieldValue(name);
+                        body.set(name, name === 'packeteryDeliverOn' ? value : value.replace(',', '.'));
+                    });
+                    var adultContent = form.querySelector('[name="packeteryAdultContent"]');
+                    body.set('hasPacketeryAdultContent', adultContent && adultContent.checked ? 'true' : 'false');
+                    controls.forEach(function(input) { input.disabled = true; });
+                    try {
+                        var response = await fetch(<?php echo wp_json_encode(rest_url('packeta/internal/order/save-modal')); ?>, {
+                            method: 'POST',
+                            credentials: 'same-origin',
+                            headers: {
+                                'X-WP-Nonce': <?php echo wp_json_encode(wp_create_nonce('wp_rest')); ?>,
+                                'Content-Type': 'application/x-www-form-urlencoded'
+                            },
+                            body: body
+                        });
+                        var result = await response.json();
+                        if (!response.ok || !result.data || Number(result.data.packeteryWeight) !== weight) {
+                            throw new Error(result.message || 'Вес не подтверждён сервером.');
+                        }
+                        if (submitUrl && result.data.orderIsSubmittable !== true) {
+                            throw new Error(result.data.invalidFieldsMessage || 'Проверьте данные Packeta.');
+                        }
+                        saveStatus.textContent = 'Вес сохранён: ' + weight + ' кг.';
+                        if (submitUrl) {
+                            window.location.assign(submitUrl);
+                        }
+                    } catch (error) {
+                        saveStatus.textContent = 'Не удалось подготовить отправку: ' + error.message + ' Отправление не создано. Повторите сохранение.';
+                    } finally {
+                        controls.forEach(function(input, index) { input.disabled = disabledStates[index]; });
+                        saveButton.disabled = false;
+                        saving = false;
+                    }
+                }
+
+                saveButton.addEventListener('click', function() { saveParameters(); });
+                if (submitLink) {
+                    // Do not expose a bypass via Open link in new tab.
+                    submitLink.setAttribute('href', '#');
+                    submitLink.setAttribute('role', 'button');
+                    submitLink.addEventListener('click', function(event) {
+                        event.preventDefault();
+                        event.stopImmediatePropagation();
+                        saveParameters(submitUrl);
+                    }, true);
+                    // Also guard middle-click, which otherwise opens the old data.
+                    submitLink.addEventListener('auxclick', function(event) { event.preventDefault(); });
+                }
+
                 function setValue(name, value) {
                     var input = form.querySelector('[name="' + name + '"]');
                     if (!input || input.value || value === undefined || value === null) {
