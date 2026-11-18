@@ -119,11 +119,6 @@ function rpaa_render_packeta_admin_assist(): void {
                 // The review screen removes WooCommerce's Update control. The
                 // Packeta submission link does not submit this form either.
                 // Use Packeta's own validated save endpoint before following it.
-                var saveButton = document.createElement('button');
-                saveButton.type = 'button';
-                saveButton.className = 'button';
-                saveButton.textContent = 'Сохранить вес';
-                panel.appendChild(saveButton);
                 var saveStatus = document.createElement('p');
                 saveStatus.setAttribute('role', 'status');
                 panel.appendChild(saveStatus);
@@ -151,7 +146,6 @@ function rpaa_render_packeta_admin_assist(): void {
                         return;
                     }
                     saving = true;
-                    saveButton.disabled = true;
                     saveStatus.textContent = 'Сохраняем данные Packeta…';
                     var controls = Array.from(metabox.querySelectorAll('input, select, button'));
                     var disabledStates = controls.map(function(input) { return input.disabled; });
@@ -191,15 +185,13 @@ function rpaa_render_packeta_admin_assist(): void {
                             window.location.assign(submitUrl);
                         }
                     } catch (error) {
-                        saveStatus.textContent = 'Не удалось подготовить отправку: ' + error.message + ' Отправление не создано. Повторите сохранение.';
+                        saveStatus.textContent = 'Не удалось подготовить отправку: ' + error.message + ' Отправление не создано. Повторите отправку.';
                     } finally {
                         controls.forEach(function(input, index) { input.disabled = disabledStates[index]; });
-                        saveButton.disabled = false;
                         saving = false;
                     }
                 }
 
-                saveButton.addEventListener('click', function() { saveParameters(); });
                 if (submitLink) {
                     // Do not expose a bypass via Open link in new tab.
                     submitLink.setAttribute('href', '#');

@@ -40,3 +40,12 @@ Operator correction procedure: docs/packeta-corrections.md. Contact/address edit
 in the custom review UI is still absent; this change only repairs parcel parameter
 saving. Submitted parcels require correction in the carrier account or a verified
 cancel-and-reissue before handover; changing local fields alone is insufficient.
+
+## Follow-up: automatic save only
+
+Removed the separate Save weight button at the user's request. The only required
+action is Submit to Packeta: it persists the entered weight before submission.
+Updated operator instructions. Verified the final browser code has no save button,
+waits for a successful 3 kg save before one navigation despite double-clicking,
+and blocks submission/restores inputs on network failure. PHP syntax passed and
+the final file was deployed using the same backed-up deployment path.
