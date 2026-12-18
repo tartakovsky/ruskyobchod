@@ -108,13 +108,8 @@ final class Review
     public static function validatePack(array $line): void
     {
         $count = (int) ($line['ordered_units'] ?? 0);
-        $min = (int) round(1000 * ($line['weight_min_kg'] ?? 0));
-        $max = (int) round(1000 * ($line['weight_max_kg'] ?? 0));
-        if ($count < 1 || $min < 1 || $max < $min || $line['rate'] <= 0) {
-            throw new \DomainException('Проверьте количество, цену и диапазон веса товара.');
-        }
-        if ($line['qty'] < $min * $count || $line['qty'] > $max * $count) {
-            throw new \DomainException('Фактический вес выходит за допустимый диапазон в граммах: '.($min*$count).'–'.($max*$count));
+        if ($count < 1 || $line['qty'] <= 0 || $line['rate'] <= 0) {
+            throw new \DomainException('Проверьте количество, цену и фактический вес товара.');
         }
     }
 

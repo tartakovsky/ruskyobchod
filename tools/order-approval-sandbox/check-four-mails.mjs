@@ -45,7 +45,7 @@ for(const lang of ['ru','sk'])for(const [type,item]of Object.entries(data[lang])
   if(type==='normal')assert.ok(!item.message.html.includes('не хватает')&&!item.message.html.includes('фактический вес'));
   if(type==='weight')assert.ok(item.message.html.includes('фактический вес')&&!item.message.html.includes('после вашего согласия'));
   if(type.includes('replacement'))assert.ok(item.message.html.includes('не хватает')&&item.message.html.includes('после вашего согласия'));
-  if(type==='replacement_weight')assert.ok(item.message.html.includes('Также мы уточнили'));
+  if(type==='replacement_weight')assert.ok(item.message.html.includes('фактический вес 460 г, стоимость 9,20'));
  }
 }
 const names={normal:'1. Обычное подтверждение',replacement:'2. Замена товара',weight:'3. Уточнение веса',replacement_weight:'4. Замена и уточнение веса'};

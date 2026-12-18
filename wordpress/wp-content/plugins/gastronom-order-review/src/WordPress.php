@@ -321,8 +321,8 @@ function gor_render($context): void {
         $config = ['state' => gor_admin_state($state), 'customer' => $adminCustomer, 'uiLanguage' => gor_admin_language(), 'today' => current_time('Y-m-d'), 'sandbox' => gor_is_sandbox(),
             'endpoint' => rest_url('gastronom-review/v1/orders/' . $order->get_id()), 'products' => rest_url('gastronom-review/v1/products'), 'nonce' => wp_create_nonce('wp_rest')];
         echo '<script type="application/json" id="gor-config">' . wp_json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . '</script>';
-        wp_enqueue_style('gor', plugins_url('../assets/review.css', __FILE__), [], '0.3.0');
-        wp_enqueue_script('gor', plugins_url('../assets/review.js', __FILE__), [], '0.4.0', true);
+        wp_enqueue_style('gor', plugins_url('../assets/review.css', __FILE__), [], '0.4.1');
+        wp_enqueue_script('gor', plugins_url('../assets/review.js', __FILE__), [], '0.4.1', true);
     } catch (DomainException $e) { echo '<p>' . esc_html(\Gastronom\OrderReview\AdminLanguage::message($e->getMessage(), gor_admin_language())) . '</p>'; }
 }
 

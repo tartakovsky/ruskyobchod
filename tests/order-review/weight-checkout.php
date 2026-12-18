@@ -46,9 +46,13 @@ foreach (['cod','woocommerce_payments'] as $method) {
     assert_full(!$w->needs_payment() && !$w->get_date_paid(), "$method no collection before weighing");
     assert_full(is_wp_error(api_full($w,'approve',['dispatch_date'=>$date])), "$method early approval blocked");
     api_full($w,'edit');
-    $row=['product_id'=>$pack->get_id(),'key'=>'item-'.$item->get_id(),'ordered_units'=>2,'price'=>'25','quantity'=>'0.420','weight_confirmed'=>true];
+    $row=['product_id'=>$pack->get_id(),'key'=>'item-'.$item->get_id(),'ordered_units'=>2,'price'=>'25','quantity'=>'0','weight_confirmed'=>true];
     $input=['quote'=>['lines'=>[$row]],'reason'=>'weight','cause'=>'weight'];
-    assert_full(is_wp_error(api_full($w,'save',$input)), "$method rejects forged weight for two pieces");
+    assert_full(is_wp_error(api_full($w,'save',$input)), "$method rejects zero weight");
+    $input['quote']['lines'][0]['quantity']='0.902';
+    $over=api_full($w,'save',$input);
+    $hold=gor_hold_book()[$w->get_id()][$pack->get_id()];
+    assert_full(!is_wp_error($over) && $hold['pieces']===2 && $hold['milli']===902, "$method extra two grams do not reserve a third piece");
     $input['quote']['lines'][0]['quantity']='0.840';
     $r=api_full($w,'save',$input);
     assert_full(!is_wp_error($r) && $r['state']['quote']['lines'][0]['total']===2100, "$method remove missing product and weigh in one edit");
@@ -56,7 +60,7 @@ foreach (['cod','woocommerce_payments'] as $method) {
     if (is_wp_error($r)) { throw new Exception($r->get_error_message()); }
     $w=wc_get_order($w->get_id());
     $s=gor_state($w);
-    $html=$s['mail']['proposal-1']['message']['html'];
+    $html=$s['mail']['proposal-'.$s['revision']]['message']['html'];
     assert_full(str_contains($html,$card?'Утвердить и оплатить заказ':'Утвердить заказ'), "$method proposal CTA");
     assert_full(!$w->get_meta('_gor_sandbox_effects'), "$method proposal has no POS effect");
     if ($card) {
@@ -87,7 +91,7 @@ foreach (['cod','woocommerce_payments'] as $method) {
         assert_full(gor_state(wc_get_order($w->get_id()))['version']===$s['version'],'payment replay idempotent');
     } else {
         assert_full(!$w->needs_payment(),'COD never offers card payment');
-        $entry=$s['mail']['proposal-1'];
+        $entry=$s['mail']['proposal-'.$s['revision']];
         $credentials=['expires'=>$entry['approval_expires'],'token'=>Gastronom\OrderReview\Consent::token($w->get_id(),$s,$w->get_billing_email(),$entry['approval_expires'],wp_salt('auth'))];
         $req=new WP_REST_Request('POST'); $req->set_url_params(['id'=>$w->get_id()]);
         $r=gor_api($req,$credentials);

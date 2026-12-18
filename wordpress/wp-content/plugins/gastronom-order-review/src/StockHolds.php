@@ -37,7 +37,7 @@ function gor_hold_requirements(array $quote): array {
             if ($max<=0) { $max=(float)$p->get_meta('_gastronom_weight_preorder_min_kg', true); }
             if ($max<=0) { throw new DomainException('Укажите максимальную массу упаковки для резерва '.$line['name']); }
             // Before weighing, qty is the customer's number of pieces, not kilograms.
-            $pieces=!empty($line['weight_pending']) ? (int)ceil($qty/1000) : (int)ceil($qty/($max*1000));
+            $pieces=(int)($line['ordered_units'] ?? (!empty($line['weight_pending']) ? ceil($qty/1000) : ceil($qty/($max*1000))));
             $milli=!empty($line['weight_pending']) ? (int)ceil($pieces*$max*1000) : $qty;
         } else { $pieces=(int)ceil($qty/1000); $milli=$qty; }
         $rows[$id]=['pieces'=>($rows[$id]['pieces'] ?? 0)+$pieces,'milli'=>($rows[$id]['milli'] ?? 0)+$milli,'unit'=>$bulk ? 'kg' : $line['unit']];
@@ -54,6 +54,17 @@ function gor_reserve(WC_Order $order, array $quote): void {
             $p=wc_get_product($id);
             $stock=(float)$p->get_stock_quantity('edit');
             $held=(float)wc_get_held_stock_quantity($p, $order->get_id());
+            // Keep the count of packs independent of their actual mass.
+            if ($row['unit']==='kg' && !gor_is_bulk_weight($p)) {
+                $kg=$p->get_meta('_gastronom_cash_stock_kg',true);
+                if (is_numeric($kg)) {
+                    $available=(int)round((float)$kg*1000);
+                    foreach ($book as $other=>$reserved) {
+                        if ((int)$other !== $order->get_id()) { $available-=(int)($reserved[$id]['milli'] ?? 0); }
+                    }
+                    if ($row['milli']>$available) { throw new DomainException('Недостаточно доступного остатка: '.$p->get_name()); }
+                }
+            }
             if ($row['pieces']>$stock-$held+0.000001) { throw new DomainException('Недостаточно доступного остатка: '.$p->get_name()); }
         }
         $book[$order->get_id()]=$rows;

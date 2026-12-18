@@ -22,9 +22,31 @@
 #gor-app td:last-child,#gor-app th:last-child {text-align:right}
 #gor-app .gor-total {text-align:right;font-size:19px;font-weight:700}
 #gor-app .gor-edit {background:#f7fafc;border:1px solid #dae3e9;border-radius:7px;padding:20px;margin-bottom:18px}
-#gor-app .gor-row {display:grid;grid-template-columns:2.5fr 1fr 1fr 1fr auto;gap:8px;margin:10px 0;align-items:end}
-#gor-app .gor-row input {width:100%}
-#gor-app .gor-row .gor-weight {grid-column:1/-1}
+#gor-lines {container-type:inline-size}
+#gor-app .gor-row {display:grid;grid-template-columns:minmax(0,1fr) 88px 114px 112px 96px auto;gap:12px;padding:14px 0;align-items:end;border-top:1px solid #dae3e9}
+#gor-app .gor-product {align-self:center;overflow-wrap:anywhere;grid-column:1}
+#gor-app .gor-product small {display:block;margin-top:3px}
+#gor-app .gor-row label {min-width:0}
+#gor-app .gor-row[data-weighted="true"] label:has([name^="qty_"]){grid-column:3}
+#gor-app .gor-row label:has([name^="price_"]){grid-column:4}
+#gor-app .gor-row input {width:100%;height:38px;margin:0;text-align:right;font-variant-numeric:tabular-nums}
+#gor-app .gor-cost {text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+#gor-app .gor-line-total {display:block;line-height:38px}
+#gor-app .gor-row button {height:38px;padding:0 10px}
+@container (max-width:740px){
+  #gor-app .gor-row {grid-template-columns:repeat(3,minmax(0,1fr)) 88px auto;gap:8px}
+  #gor-app .gor-product {grid-column:1/-1}
+  #gor-app .gor-row[data-weighted="true"] label:has([name^="qty_"]){grid-column:2}
+  #gor-app .gor-row label:has([name^="price_"]){grid-column:3}
+}
+@container (max-width:540px){
+  #gor-app .gor-row {grid-template-columns:repeat(3,minmax(0,1fr))}
+  #gor-app .gor-row[data-weighted="true"] label:has([name^="qty_"]){grid-column:auto}
+  #gor-app .gor-row label:has([name^="price_"]){grid-column:auto}
+  #gor-app .gor-cost {grid-column:1/3;display:flex;align-items:center;gap:8px}
+  #gor-app .gor-cost .gor-label {margin:0}
+  #gor-app .gor-row button {padding:0 4px;font-size:13px}
+}
 #gor-app .gor-summary {padding:10px 0;font-weight:600}
 #gor-app .gor-error {background:#fff0f0;color:#942d2d;padding:12px;border-left:3px solid #b73939}
 #gor-app .gor-muted {color:#627482;font-size:13px}
@@ -33,5 +55,7 @@
 #gor-app dialog {border:1px solid #ccd6dd;border-radius:8px;width:min(780px,95vw);max-height:90vh;padding:20px}
 #gor-app dialog::backdrop {background:#132b3a88}
 #gor-app iframe {width:100%;height:60vh;border:0}
-#gor-app .gor-inline {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-@media(max-width:700px){#gor-app .gor-grid{grid-template-columns:1fr;gap:12px}#gor-app .gor-row{grid-template-columns:1fr 1fr}#gor-app .gor-row>label:first-child{grid-column:1/-1}#gor-app .gor-edit{padding:12px}#gor-app table{font-size:13px;table-layout:fixed}#gor-app td,#gor-app th{overflow-wrap:anywhere;padding:10px 4px}#gor-app th:first-child{width:34%}}
+#gor-app .gor-inline {display:flex;gap:10px;align-items:end;flex-wrap:wrap;padding-top:12px;border-top:1px solid #dae3e9}
+#gor-app .gor-inline input,#gor-app .gor-inline button {height:38px;margin:0}
+#gor-app .gor-edit>label+label {margin-top:12px}
+@media(max-width:700px){#gor-app .gor-grid{grid-template-columns:1fr;gap:12px}#gor-app .gor-edit{padding:12px}#gor-app table{font-size:13px;table-layout:fixed}#gor-app td,#gor-app th{overflow-wrap:anywhere;padding:10px 4px}#gor-app th:first-child{width:34%}}

@@ -66,7 +66,7 @@ final class AdminLanguage
             'Для точного резерва нужен фактический вес.' => 'Na presnú rezerváciu je potrebná skutočná hmotnosť.',
         ];
         $messages += [
-            'Проверьте количество, цену и диапазон веса товара.' => 'Skontrolujte počet kusov, cenu a rozsah hmotnosti.',
+            'Проверьте количество, цену и фактический вес товара.' => 'Skontrolujte počet kusov, cenu a skutočnú hmotnosť.',
             'Укажите целое количество штук.' => 'Zadajte celý počet kusov.',
             'Сначала согласуйте окончательную стоимость с покупателем.' => 'Najprv získajte súhlas zákazníka s konečnou cenou.',
             'Заказ будет согласован после успешной оплаты.' => 'Objednávka bude potvrdená po úspešnej platbe.',
@@ -78,8 +78,6 @@ final class AdminLanguage
         ];
         if (isset($messages[$message])) { return $messages[$message]; }
         $prefixes = [
-            'Фактический вес выходит за допустимый диапазон в граммах: ' => 'Skutočná hmotnosť je mimo rozsahu v gramoch: ',
-            'Фактический вес выходит за диапазон, указанный покупателю: ' => 'Skutočná hmotnosť je mimo rozsahu uvedeného zákazníkovi: ',
             'Недостаточно доступного остатка: ' => 'Nedostatok dostupných zásob: ',
             'Недостаточно доступного остатка для резерва товара ' => 'Nedostatok zásob na rezerváciu produktu ',
             'Для резерва требуется управляемый остаток товара ' => 'Rezervácia vyžaduje riadené zásoby produktu ',

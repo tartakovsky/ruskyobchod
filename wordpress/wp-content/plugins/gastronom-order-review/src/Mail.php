@@ -100,7 +100,12 @@ final class Mail
         $weighted = in_array($variant, ['weight','replacement_weight'], true);
         if ($proposal) {
             $body .= self::changes($s);
-            if ($weighted) { $body .= '<p>'.($ru ? 'Также мы уточнили фактический вес весовых товаров. Новый итог учитывает изменения состава и уточнённый вес.' : 'Zároveň sme upresnili skutočnú hmotnosť váženého tovaru. Nová suma zohľadňuje zmeny zloženia aj upresnenú hmotnosť.').'</p>'; }
+            foreach ($s['quote']['lines'] as $line) {
+                if ($line['unit'] !== 'kg' || !empty($line['bulk_weight']) || !empty($line['weight_pending'])) { continue; }
+                $body .= '<p><strong>'.self::escape($line['name']).'</strong> — '
+                    .($ru ? 'фактический вес ' : 'skutočná hmotnosť ').(int)$line['qty']
+                    .($ru ? ' г, стоимость ' : ' g, cena ').self::amount($line['total']).'.</p>';
+            }
             $body .= '<p><strong>'.($ru ? 'Стоимость: ' : 'Cena: ').self::amount(Review::total($s['original'])).' → '.self::amount(Review::total($s['quote'])).'</strong></p>';
             $body .= '<h3>'.($ru ? 'Новый состав заказа' : 'Nové zloženie objednávky').'</h3>';
         } elseif ($s['quote']['lines']) {

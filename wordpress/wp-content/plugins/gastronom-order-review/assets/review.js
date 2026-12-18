@@ -65,7 +65,20 @@
   }
   function editBlock() {
     if(!draft)draft={lines:state.quote.lines.map(l=>({...l,quantity:l.weight_pending?'':String(l.qty/1000),price:(l.rate/100).toFixed(2),weighted:l.unit==='kg'})),reason:state.reason,cause:state.quote.lines.some(l=>l.weight_pending)?'weight':state.cause||'absence',comment:state.comment};
-    return `<section class="gor-edit"><h3>${t('Изменение состава','Úprava zloženia')}</h3><div id="gor-lines">${draft.lines.map((l,i)=>`<div class="gor-row" data-index="${i}"><label><span class="gor-label">${t('Товар','Tovar')}</span><strong>${esc(l.name)}</strong></label>${input('qty_'+i,l.weighted?t('Фактический вес, кг','Skutočná hmotnosť, kg'):t('Количество','Množstvo'),l.quantity)}${input('price_'+i,l.weighted?t('Цена за кг, €','Cena za kg, €'):t('Цена за ед., €','Cena za kus, €'),l.price)}<span class="gor-line-total"></span><button type="button" data-remove="${i}">${t('Удалить','Odstrániť')}</button>${l.weighted&&!l.bulk_weight?`${input('units_'+i,t('Количество, шт.','Počet, ks'),l.ordered_units||1)}${l.weight_min_kg?'<small>'+esc(l.weight_min_kg*1000)+'–'+esc(l.weight_max_kg*1000)+' '+t('г за шт.','g / ks')+'</small>':''}`:''}</div>`).join('')}</div>
+    const rows=draft.lines.map((l,i)=>{
+      const pack=l.weighted&&!l.bulk_weight;
+      const hint=pack&&l.weight_min_kg&&l.weight_max_kg
+        ? `<small class="gor-muted">${t('Ориентир','Orientačne')} ${Math.round(l.weight_min_kg*1000)}–${Math.round(l.weight_max_kg*1000)} ${t('г за шт.','g / ks')}</small>`:'';
+      return `<div class="gor-row" data-weighted="${!!l.weighted}" data-index="${i}">
+        <div class="gor-product"><strong>${esc(l.name)}</strong>${hint}</div>
+        ${pack?input('units_'+i,t('Кол-во, шт.','Počet, ks'),l.ordered_units||1):''}
+        ${input('qty_'+i,l.weighted?t('Общий вес, кг','Hmotnosť, kg'):t('Кол-во, шт.','Počet, ks'),l.quantity)}
+        ${input('price_'+i,l.weighted?t('Цена за кг, €','Cena za kg, €'):t('Цена за шт., €','Cena za ks, €'),l.price)}
+        <div class="gor-cost"><span class="gor-label">${t('Сумма','Spolu')}</span><strong class="gor-line-total"></strong></div>
+        <button type="button" data-remove="${i}">${t('Удалить','Odstrániť')}</button>
+      </div>`;
+    }).join('');
+    return `<section class="gor-edit"><h3>${t('Изменение состава','Úprava zloženia')}</h3><div id="gor-lines">${rows}</div>
       <div class="gor-inline">${input('search',t('Добавить товар на замену','Pridať náhradný produkt'))}${button('search',t('Найти товар','Nájsť produkt'))}</div><div class="gor-search-results"></div>
       <label><span class="gor-label">${t('Причина корректировки','Dôvod úpravy')}</span><select name="cause">${[['weight',t('Уточнение веса','Upresnenie hmotnosti')],['absence',t('Недостаточно товара','Nedostatok tovaru')],['customer',t('По просьбе клиента','Na žiadosť zákazníka')]].map(([value,label])=>`<option value="${value}" ${draft.cause===value?'selected':''}>${label}</option>`).join('')}</select></label>
       <label><span class="gor-label">${t('Комментарий клиенту — необязательно; язык: ','Komentár zákazníkovi — nepovinný; jazyk: ')}${state.language.toUpperCase()}</span><textarea name="comment">${esc(draft.comment)}</textarea></label>
@@ -80,7 +93,7 @@
   }
   function updateDraftTotal() {
     readDraft();let sum=draft.lines.length?state.original.shipping+state.original.fees:0;
-    draft.lines.forEach((l,i)=>{const qty=Math.round(Number(l.quantity.replace(',','.'))*1000),rate=Math.round(Number(l.price.replace(',','.'))*100);const amount=(!l.weighted||l.bulk_weight)&&l.qty===qty&&l.rate===rate?l.total:Math.round(qty*rate/1000);sum+=amount;const node=root.querySelector(`[data-index="${i}"] .gor-line-total`);if(node)node.textContent=Number.isFinite(amount)?money(amount):'—';});
+    draft.lines.forEach((l,i)=>{const qty=Math.round(Number(l.quantity.replace(',','.'))*1000),rate=Math.round(Number(l.price.replace(',','.'))*100);const amount=(!l.weighted||l.bulk_weight)&&l.qty===qty&&l.rate===rate?l.total:Math.round(qty*rate/1000);sum+=amount;const node=root.querySelector(`[data-index="${i}"] .gor-line-total`);if(node)node.textContent=qty>0&&Number.isFinite(amount)?money(amount):'—';});
     const el=root.querySelector('#gor-draft-total');if(el)el.textContent=`${t('Было: ','Pôvodne: ')}${money(total(state.original))} → ${t('Предлагаемый итог: ','Navrhovaná suma: ')}${Number.isFinite(sum)?money(sum):'—'}. ${draft.lines.length?t('Доставка и сборы сохранены.','Doprava a poplatky sa nemenia.'):t('Предлагается отмена заказа без продажи и доставки.','Navrhujeme zrušiť objednávku bez predaja a dopravy.')}`;
   }
   async function api(action,data={}) {
