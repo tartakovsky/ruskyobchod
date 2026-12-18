@@ -18,8 +18,10 @@
   const balance = () => total(state.quote)-state.paid-state.additional_paid+state.refunded;
   const button = (action,text,primary=false,disabled=false) => `<button type="button" data-action="${action}" ${busy||disabled?'disabled':''} class="${primary?'primary':''}">${text}</button>`;
   const input = (name,label,value='',type='text') => `<label><span class="gor-label">${label}</span><input name="${name}" type="${type}" value="${esc(value)}" ${type==='date'?`min="${config.today}"`:''}></label>`;
+  const needsCard = () => state.deferred_card && !state.paid && total(state.quote)>0;
+  const hasPacks = () => state.original.lines.some(l=>l.unit==='kg'&&!l.bulk_weight);
   function canApprove() {
-    return ['pending','agreed'].includes(state.status) && state.quote.lines.every(l=>!l.weight_pending)
+    return (!hasPacks()||state.status==='agreed') && ['pending','agreed'].includes(state.status) && state.quote.lines.every(l=>!l.weight_pending)
       && (!state.courier || !state.quote.lines.length || /^\d{4}-\d{2}-\d{2}$/.test(state.dispatch_date) && state.dispatch_date>=config.today)
       && (config.customer.cod || balance()<=0);
   }
@@ -30,7 +32,7 @@
     return `<section class="gor-edit"><h3>${t('Согласование с клиентом','Súhlas zákazníka')}</h3>
       <p>${sent ? (entry.approval_expires ? t('Письмо отправлено. Клиент подтверждает изменения по кнопке в письме.','E-mail bol odoslaný. Zákazník potvrdí zmeny tlačidlom v e-maile.') : t('Предыдущее письмо отправлено. Клиент может ответить письмом или по телефону.','Predchádzajúci e-mail bol odoslaný. Zákazník môže odpovedať e-mailom alebo telefonicky.')) : t('Письмо ещё не отправлено. Согласование недоступно.','E-mail ešte nebol odoslaný. Súhlas zatiaľ nemožno zaznamenať.')}</p>
       ${button('refresh',t('Обновить статус','Obnoviť stav'))} ${entry?.message?button('view_proposal',t('Посмотреть письмо','Zobraziť e-mail')):''}
-      ${!sent?button('retry_proposal',t('Повторить отправку','Zopakovať odoslanie')):`<details><summary>${t('Клиент согласовал по письму или телефону','Zákazník súhlasil e-mailom alebo telefonicky')}</summary>
+      ${!sent?button('retry_proposal',t('Повторить отправку','Zopakovať odoslanie')):needsCard()?t('Ждём оплаты. Она подтвердит заказ.','Čakáme na platbu, ktorá potvrdí objednávku.'):`<details><summary>${t('Клиент согласовал по письму или телефону','Zákazník súhlasil e-mailom alebo telefonicky')}</summary>
       <p>${t('Отмечайте только после явного согласия клиента с текущими изменениями. Время сохранится автоматически.','Zaznamenajte iba výslovný súhlas zákazníka s aktuálnymi zmenami. Čas sa uloží automaticky.')}</p>
       <label><span class="gor-label">${t('Как получено согласие','Spôsob získania súhlasu')}</span><select name="consent_channel"><option value="email">${t('По письму','E-mailom')}</option><option value="phone">${t('По телефону','Telefonicky')}</option></select></label>
       ${button('agree',t('Клиент согласовал','Zákazník súhlasil'),true)}</details>`}</section>`;
@@ -48,37 +50,37 @@
       ${needsDate?input('dispatch_date',t('Дата передачи курьерской службе','Dátum odovzdania dopravcovi'),state.dispatch_date,'date'):''}
       ${button('approve',t('Утвердить заказ','Schváliť objednávku'),true,!canApprove())}
       ${needsDate&&!validDate?`<span id="gor-date-hint" class="gor-muted">${t('Укажите дату передачи курьеру','Zadajte dátum odovzdania dopravcovi')}</span>`:''}
-      ${button('edit',t('Изменить','Upraviť'),false,!['pending','editing','awaiting','agreed'].includes(state.status))}
+      ${button('edit',state.quote.lines.some(l=>l.weight_pending)?t('Внести вес и изменения','Zadať hmotnosť a upraviť'):t('Изменить','Upraviť'),false,!['pending','editing','awaiting','agreed'].includes(state.status))}
       ${state.status==='error'?button('retry',t('Повторить проверку','Zopakovať kontrolu')):''}</div>
       ${state.status==='agreed'?`<p class="gor-muted">${t('Согласие клиента записано','Súhlas zákazníka bol zaznamenaný')}${state.consent_at?' · '+esc(new Date(state.consent_at.replace(' ','T')+'Z').toLocaleString(ru?'ru-RU':'sk-SK')):''}. ${t('Проверьте заказ и нажмите «Утвердить заказ».','Skontrolujte objednávku a stlačte „Schváliť objednávku“.')}</p>`:''}
       ${state.status==='error'?`<p class="gor-error">${esc(state.effect?.reference||t('Ошибка выполнения','Chyba spracovania'))}</p>`:''}
       ${mail?`<p class="gor-muted">${mail.status==='sent'?t('Подтверждение отправлено: ','Potvrdenie odoslané: ')+esc(mail.at):t('Подтверждение не отправлено','Potvrdenie nebolo odoslané')} ${mail.status!=='sent'?button('retry_confirmation',t('Повторить отправку','Zopakovať odoslanie')):button('view_confirmation',t('Посмотреть письмо','Zobraziť e-mail'))}</p>`:''}
       ${state.status==='approved'&&state.dispatch_date?`<p>${t('Передача курьерской службе','Odovzdanie dopravcovi')}: <strong>${esc(state.dispatch_date.split('-').reverse().join('.'))}</strong></p>`:''}
       ${state.status==='editing'?editBlock():''}${state.status==='awaiting'?agreementBlock():''}${table(state.quote)}
-      ${state.status==='pending'&&state.quote.lines.some(l=>l.unit==='kg'&&!l.bulk_weight)?`<div class="gor-controls">${state.quote.lines.map((l,i)=>l.unit==='kg'&&!l.bulk_weight?input('actual_weight_'+i,t('Фактический вес, кг — ','Skutočná hmotnosť, kg — ')+esc(l.name)+'<br>'+t('Диапазон за 1 шт.: ','Rozsah na 1 ks: ')+esc(l.weight_min_kg)+'–'+esc(l.weight_max_kg)+t(' кг · Заказано: ',' kg · Objednané: ')+esc(l.ordered_units)+t(' шт.<br>Диапазон общего веса: ',' ks<br>Rozsah celkovej hmotnosti: ')+esc(l.weight_min_kg*l.ordered_units)+'–'+esc(l.weight_max_kg*l.ordered_units)+' kg',l.weight_pending?'':String(l.qty/1000)):'').join('')}${button('weight',t('Пересчитать по весу','Prepočítať podľa hmotnosti'))}${state.quote.lines.every(l=>!l.weight_pending)?button('preview_confirmation',t('Предпросмотр письма','Náhľad e-mailu')):''}</div>`:''}
+
       ${b<0?`<details class="gor-edit" ${state.status==='editing'?'open':''}><summary>${t('Реквизиты и ручной возврат','Údaje a ručné vrátenie peňazí')} ${money(-b)}</summary><div class="gor-controls">${input('iban',t('IBAN клиента','IBAN zákazníka'),state.iban)}${input('holder',t('Имя владельца счёта','Meno majiteľa účtu'),state.holder)}</div><label><input name="bank_consent" type="checkbox" ${state.bank_consent?'checked':''}> ${t('Клиент согласен на возврат банковским переводом','Zákazník súhlasí s vrátením peňazí bankovým prevodom')}</label>${button('bank',t('Сохранить реквизиты','Uložiť údaje'))}${['approved','cancelled'].includes(state.status)?`<div class="gor-controls">${input('refund_amount',t('Сумма выполненного перевода','Suma vykonaného prevodu'),(-b/100).toFixed(2))}${input('refund_reference',t('Банковская ссылка / номер операции','Banková referencia / číslo transakcie'))}${button('refund',t('Отметить выполненный возврат','Zaznamenať vykonané vrátenie'))}</div>`:''}</details>`:''}
-      ${b>0&&!c.cod&&['pending','agreed'].includes(state.status)?`<details class="gor-edit"><summary>${t('Отметить поступление оплаты / доплаты','Zaznamenať prijatie platby / doplatku')}</summary><div class="gor-controls">${input('payment_amount',t('Полученная сумма','Prijatá suma'),(b/100).toFixed(2))}${input('payment_reference',t('Подтверждение банковского платежа','Potvrdenie bankovej platby'))}${button('payment',t('Оплата получена','Platba prijatá'))}</div></details>`:''}
+      ${b>0&&!needsCard()&&!c.cod&&['pending','agreed'].includes(state.status)?`<details class="gor-edit"><summary>${t('Отметить поступление оплаты / доплаты','Zaznamenať prijatie platby / doplatku')}</summary><div class="gor-controls">${input('payment_amount',t('Полученная сумма','Prijatá suma'),(b/100).toFixed(2))}${input('payment_reference',t('Подтверждение банковского платежа','Potvrdenie bankovej platby'))}${button('payment',t('Оплата получена','Platba prijatá'))}</div></details>`:''}
       <dialog id="gor-preview"><h3 id="gor-subject"></h3><iframe title="${t('Письмо клиенту','E-mail zákazníkovi')}" sandbox=""></iframe><div class="gor-controls">${button('send_preview',t('Отправить изменения клиенту','Odoslať zmeny zákazníkovi'),true)}${button('close_preview',t('Закрыть','Zavrieť'))}</div></dialog>`;
     if(state.status==='editing')updateDraftTotal();
   }
   function editBlock() {
-    if(!draft)draft={lines:state.quote.lines.map(l=>({...l,quantity:l.weight_pending?'':String(l.qty/1000),price:(l.rate/100).toFixed(2),weighted:l.unit==='kg',weight_confirmed:!l.weight_pending})),reason:state.reason,cause:state.cause||'absence',comment:state.comment};
-    return `<section class="gor-edit"><h3>${t('Изменение состава','Úprava zloženia')}</h3><div id="gor-lines">${draft.lines.map((l,i)=>`<div class="gor-row" data-index="${i}"><label><span class="gor-label">${t('Товар','Tovar')}</span><strong>${esc(l.name)}</strong></label>${input('qty_'+i,l.weighted?t('Фактический вес, кг','Skutočná hmotnosť, kg'):t('Количество','Množstvo'),l.quantity)}${input('price_'+i,l.weighted?t('Цена за кг, €','Cena za kg, €'):t('Цена за ед., €','Cena za kus, €'),l.price)}<span class="gor-line-total"></span><button type="button" data-remove="${i}">${t('Удалить','Odstrániť')}</button>${l.weighted&&!l.bulk_weight?`<label class="gor-weight"><input type="checkbox" name="weight_${i}" ${l.weight_confirmed?'checked':''}> ${t('Фактический вес подтверждён','Skutočná hmotnosť potvrdená')}</label>`:''}</div>`).join('')}</div>
+    if(!draft)draft={lines:state.quote.lines.map(l=>({...l,quantity:l.weight_pending?'':String(l.qty/1000),price:(l.rate/100).toFixed(2),weighted:l.unit==='kg'})),reason:state.reason,cause:state.quote.lines.some(l=>l.weight_pending)?'weight':state.cause||'absence',comment:state.comment};
+    return `<section class="gor-edit"><h3>${t('Изменение состава','Úprava zloženia')}</h3><div id="gor-lines">${draft.lines.map((l,i)=>`<div class="gor-row" data-index="${i}"><label><span class="gor-label">${t('Товар','Tovar')}</span><strong>${esc(l.name)}</strong></label>${input('qty_'+i,l.weighted?t('Фактический вес, кг','Skutočná hmotnosť, kg'):t('Количество','Množstvo'),l.quantity)}${input('price_'+i,l.weighted?t('Цена за кг, €','Cena za kg, €'):t('Цена за ед., €','Cena za kus, €'),l.price)}<span class="gor-line-total"></span><button type="button" data-remove="${i}">${t('Удалить','Odstrániť')}</button>${l.weighted&&!l.bulk_weight?`${input('units_'+i,t('Количество, шт.','Počet, ks'),l.ordered_units||1)}${l.weight_min_kg?'<small>'+esc(l.weight_min_kg*1000)+'–'+esc(l.weight_max_kg*1000)+' '+t('г за шт.','g / ks')+'</small>':''}`:''}</div>`).join('')}</div>
       <div class="gor-inline">${input('search',t('Добавить товар на замену','Pridať náhradný produkt'))}${button('search',t('Найти товар','Nájsť produkt'))}</div><div class="gor-search-results"></div>
-      <label><span class="gor-label">${t('Причина корректировки','Dôvod úpravy')}</span><select name="cause">${[['absence',t('Недостаточно товара','Nedostatok tovaru')],['customer',t('По просьбе клиента','Na žiadosť zákazníka')]].map(([value,label])=>`<option value="${value}" ${draft.cause===value?'selected':''}>${label}</option>`).join('')}</select></label>
+      <label><span class="gor-label">${t('Причина корректировки','Dôvod úpravy')}</span><select name="cause">${[['weight',t('Уточнение веса','Upresnenie hmotnosti')],['absence',t('Недостаточно товара','Nedostatok tovaru')],['customer',t('По просьбе клиента','Na žiadosť zákazníka')]].map(([value,label])=>`<option value="${value}" ${draft.cause===value?'selected':''}>${label}</option>`).join('')}</select></label>
       <label><span class="gor-label">${t('Комментарий клиенту — необязательно; язык: ','Komentár zákazníkovi — nepovinný; jazyk: ')}${state.language.toUpperCase()}</span><textarea name="comment">${esc(draft.comment)}</textarea></label>
       <p class="gor-summary" id="gor-draft-total"></p><div class="gor-controls">${button('save',t('Сохранить расчёт','Uložiť výpočet'))}${button('preview',t('Предпросмотр письма','Náhľad e-mailu'),true)}${button('cancel_edit',t('Отменить корректировку','Zrušiť úpravu'))}</div></section>`;
   }
   const val=n=>root.querySelector(`[name="${n}"]`)?.value||'';
   function readDraft() {
     if(!draft)return;
-    draft.lines.forEach((l,i)=>{l.quantity=val('qty_'+i);l.price=val('price_'+i);if(l.weighted)l.weight_confirmed=!!root.querySelector(`[name="weight_${i}"]`)?.checked;});
+    draft.lines.forEach((l,i)=>{l.quantity=val('qty_'+i);l.price=val('price_'+i);if(l.weighted&&!l.bulk_weight)l.ordered_units=val('units_'+i);});
     draft.reason=state.language==='ru'?'Изменение состава и стоимости заказа.':'Úprava zloženia a ceny objednávky.';
     draft.cause=val('cause');draft.comment=val('comment');
   }
   function updateDraftTotal() {
     readDraft();let sum=draft.lines.length?state.original.shipping+state.original.fees:0;
-    draft.lines.forEach((l,i)=>{const qty=Math.round(Number(l.quantity.replace(',','.'))*1000),rate=Math.round(Number(l.price.replace(',','.'))*100);const amount=l.qty===qty&&l.rate===rate?l.total:Math.round(qty*rate/1000);sum+=amount;const node=root.querySelector(`[data-index="${i}"] .gor-line-total`);if(node)node.textContent=Number.isFinite(amount)?money(amount):'—';});
+    draft.lines.forEach((l,i)=>{const qty=Math.round(Number(l.quantity.replace(',','.'))*1000),rate=Math.round(Number(l.price.replace(',','.'))*100);const amount=(!l.weighted||l.bulk_weight)&&l.qty===qty&&l.rate===rate?l.total:Math.round(qty*rate/1000);sum+=amount;const node=root.querySelector(`[data-index="${i}"] .gor-line-total`);if(node)node.textContent=Number.isFinite(amount)?money(amount):'—';});
     const el=root.querySelector('#gor-draft-total');if(el)el.textContent=`${t('Было: ','Pôvodne: ')}${money(total(state.original))} → ${t('Предлагаемый итог: ','Navrhovaná suma: ')}${Number.isFinite(sum)?money(sum):'—'}. ${draft.lines.length?t('Доставка и сборы сохранены.','Doprava a poplatky sa nemenia.'):t('Предлагается отмена заказа без продажи и доставки.','Navrhujeme zrušiť objednávku bez predaja a dopravy.')}`;
   }
   async function api(action,data={}) {
@@ -104,7 +106,7 @@
   root.addEventListener('click',async e=>{
     const el=e.target.closest('button');if(!el||busy)return;const action=el.dataset.action;
     if(el.dataset.remove!==undefined){readDraft();draft.lines.splice(Number(el.dataset.remove),1);render();return;}
-    if(el.dataset.product){readDraft();const p=JSON.parse(el.dataset.product);draft.lines.push({product_id:p.id,name:p.name,quantity:'1',price:p.price,weighted:!!p.weighted,bulk_weight:!!p.bulk_weight,weight_confirmed:!p.weighted||!!p.bulk_weight});render();return;}
+    if(el.dataset.product){readDraft();const p=JSON.parse(el.dataset.product);draft.lines.push({product_id:p.id,name:p.name,quantity:p.weighted&&!p.bulk_weight?'':'1',price:p.price,weighted:!!p.weighted,bulk_weight:!!p.bulk_weight,ordered_units:1});render();return;}
     if(action==='refresh'){await refresh();return;}
     if(action==='close_preview'){root.querySelector('dialog').close();return;}
     if(action==='view_confirmation'||action==='view_proposal'){showPreview(state.mail[action==='view_confirmation'?'confirmation':'proposal-'+state.revision].message,false);return;}
@@ -114,8 +116,8 @@
     const dispatch=val('dispatch_date');let data={};
     if(action==='save'||action==='preview'){readDraft();data={quote:{lines:draft.lines},reason:draft.reason,cause:draft.cause,comment:draft.comment};}
     if(action==='agree')data.consent_channel=val('consent_channel');
-    if(['weight','preview_confirmation','approve'].includes(action))data.dispatch_date=dispatch;
-    if(action==='weight')data.weights=Object.fromEntries(state.quote.lines.map((l,i)=>[l.key,val('actual_weight_'+i)]).filter(([,v])=>v!==''));
+    if(['preview_confirmation','approve'].includes(action))data.dispatch_date=dispatch;
+
     if(action==='bank')data={iban:val('iban'),holder:val('holder'),bank_consent:!!root.querySelector('[name="bank_consent"]')?.checked};
     if(action==='refund')data={amount:val('refund_amount'),reference:val('refund_reference')};
     if(action==='payment')data={amount:val('payment_amount'),reference:val('payment_reference')};

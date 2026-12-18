@@ -26,6 +26,11 @@ ok(response.text.includes('Согласен с изменениями')&&respons
 ok(JSON.stringify(await read())===JSON.stringify(before),'email-scanner GET does not change order, agreement or stock');
 let headers=JSON.stringify(response.headers).toLowerCase();ok(headers.includes('no-store')&&headers.includes('no-referrer')&&headers.includes('noindex'),'customer page has private cache and referral headers');
 response=await request('GET',{},JSON.stringify({...credentials,token:'0'.repeat(64)}));ok(response.text.includes('Ссылка недействительна')&&JSON.stringify(await read())===JSON.stringify(before),'forged HTTP link cannot read proposal or modify order');
+await run(`$o=wc_get_order(${data.id});$o->update_meta_data('_gor_weight_checkout','cod');$o->save_meta_data();`);
+response=await request();
+ok(response.text.includes('Утвердить заказ')&&!response.text.includes('requestSubmit()'),'COD preview or scanner requires explicit form');
+response=await run(`$_GET=json_decode('${query}',true);$_SERVER['HTTP_SEC_FETCH_USER']='?1';$_SERVER['HTTP_SEC_FETCH_DEST']='document';$_SERVER['HTTP_SEC_FETCH_MODE']='navigate';do_action('template_redirect');`);
+ok(response.text.includes('requestSubmit()')&&(await read()).state.status==='awaiting','COD direct navigation schedules signed POST, GET itself never agrees');
 response=await request('POST',{decision:'agree'});const accepted=await read();
 ok(response.text.includes('Ваше согласие записано')&&accepted.state.status==='agreed'&&accepted.state.consent_note==='customer-link','real anonymous POST records customer agreement');
 ok(accepted.stock===before.stock&&accepted.total===before.total&&accepted.effects===before.effects&&accepted.original===before.original,'public POST leaves POS, stock and Woo source unchanged');

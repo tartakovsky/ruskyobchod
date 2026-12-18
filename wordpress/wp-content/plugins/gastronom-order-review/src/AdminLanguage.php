@@ -65,8 +65,20 @@ final class AdminLanguage
             'Не удалось закрыть резерв.' => 'Rezerváciu sa nepodarilo uzavrieť.',
             'Для точного резерва нужен фактический вес.' => 'Na presnú rezerváciu je potrebná skutočná hmotnosť.',
         ];
+        $messages += [
+            'Проверьте количество, цену и диапазон веса товара.' => 'Skontrolujte počet kusov, cenu a rozsah hmotnosti.',
+            'Укажите целое количество штук.' => 'Zadajte celý počet kusov.',
+            'Сначала согласуйте окончательную стоимость с покупателем.' => 'Najprv získajte súhlas zákazníka s konečnou cenou.',
+            'Заказ будет согласован после успешной оплаты.' => 'Objednávka bude potvrdená po úspešnej platbe.',
+            'Платёж не соответствует текущему расчёту.' => 'Platba nezodpovedá aktuálnemu výpočtu.',
+            'Начата оплата. Дождитесь результата платежа.' => 'Platba už prebieha. Počkajte na jej výsledok.',
+            'Проверьте платёж и актуальный состав заказа.' => 'Skontrolujte platbu a aktuálne zloženie objednávky.',
+            'Проверьте оплату, скидки и статус заказа.' => 'Skontrolujte platbu, zľavy a stav objednávky.',
+            'Не удалось подготовить окончательную сумму к оплате.' => 'Konečnú sumu na úhradu sa nepodarilo pripraviť.',
+        ];
         if (isset($messages[$message])) { return $messages[$message]; }
         $prefixes = [
+            'Фактический вес выходит за допустимый диапазон в граммах: ' => 'Skutočná hmotnosť je mimo rozsahu v gramoch: ',
             'Фактический вес выходит за диапазон, указанный покупателю: ' => 'Skutočná hmotnosť je mimo rozsahu uvedeného zákazníkovi: ',
             'Недостаточно доступного остатка: ' => 'Nedostatok dostupných zásob: ',
             'Недостаточно доступного остатка для резерва товара ' => 'Nedostatok zásob na rezerváciu produktu ',

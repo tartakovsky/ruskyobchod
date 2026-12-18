@@ -76,33 +76,66 @@ final class Review
         return $value;
     }
 
+    public static function awaitsCard(array $s): bool
+    {
+        return !empty($s['deferred_card']) && !$s['paid'] && self::total($s['quote']) > 0;
+    }
+
+    public static function recordPayment(array $s, int $amount, int $revision, string $date): array
+    {
+        if ($s['paid'] === $amount) { return $s; }
+        if (self::awaitsCard($s)) {
+            if ($revision !== $s['revision'] || $amount !== self::total($s['quote'])) {
+                throw new \DomainException('Платёж не соответствует текущему расчёту.');
+            }
+            $s['paid'] = $amount;
+            return self::command($s, 'agree', ['version'=>$s['version'], 'consent_note'=>'checkout-payment',
+                'consent_at'=>$date], substr($date,0,10), 'woocommerce');
+        }
+        $s['paid'] = $amount;
+        $s['version']++;
+        return $s;
+    }
+
+    public static function hasPacks(array $quote): bool
+    {
+        foreach ($quote['lines'] as $line) {
+            if ($line['unit'] === 'kg' && empty($line['bulk_weight'])) { return true; }
+        }
+        return false;
+    }
+
+    public static function validatePack(array $line): void
+    {
+        $count = (int) ($line['ordered_units'] ?? 0);
+        $min = (int) round(1000 * ($line['weight_min_kg'] ?? 0));
+        $max = (int) round(1000 * ($line['weight_max_kg'] ?? 0));
+        if ($count < 1 || $min < 1 || $max < $min || $line['rate'] <= 0) {
+            throw new \DomainException('Проверьте количество, цену и диапазон веса товара.');
+        }
+        if ($line['qty'] < $min * $count || $line['qty'] > $max * $count) {
+            throw new \DomainException('Фактический вес выходит за допустимый диапазон в граммах: '.($min*$count).'–'.($max*$count));
+        }
+    }
+
+    private static function ready(array $quote): void
+    {
+        foreach ($quote['lines'] as $line) {
+            if (!empty($line['weight_pending'])) { throw new \DomainException('Сначала укажите фактический вес всех весовых товаров.'); }
+            if ($line['unit'] === 'kg' && empty($line['bulk_weight'])) { self::validatePack($line); }
+        }
+    }
+
     public static function command(array $s, string $action, array $input, string $today, string $actor): array
     {
         if ((int) ($input['version'] ?? 0) !== $s['version']) {
             throw new \DomainException('Заказ уже изменён. Обновите страницу.');
         }
+        if (self::awaitsCard($s) && in_array($action, ['agree','payment'], true)) {
+            throw new \DomainException('Заказ будет согласован после успешной оплаты.');
+        }
         $editable = in_array($s['status'], ['pending', 'editing', 'awaiting', 'agreed'], true);
         switch ($action) {
-            case 'weight':
-                if ($s['status'] !== 'pending') { throw new \DomainException('Вес уточняется до согласования и утверждения.'); }
-                foreach ($s['quote']['lines'] as &$line) {
-                    if ($line['unit'] !== 'kg' || !empty($line['bulk_weight'])) { continue; }
-                    $qty = self::quantity($input['weights'][$line['key']] ?? '');
-                    $min = (float) ($line['weight_min_kg'] ?? 0);
-                    $max = (float) ($line['weight_max_kg'] ?? 0);
-                    $units = (float) ($line['ordered_units'] ?? 1);
-                    if ($min <= 0 || $max < $min) { throw new \DomainException('В заказе не сохранён диапазон веса товара. Проверьте данные товара.'); }
-                    if ($qty < (int) round($min * $units * 1000) || $qty > (int) round($max * $units * 1000)) { throw new \DomainException('Фактический вес выходит за диапазон, указанный покупателю: ' . ($min*$units) . '–' . ($max*$units) . ' кг.'); }
-                    $line['qty'] = $qty;
-                    $line['total'] = (int) round($qty * $line['rate'] / 1000, 0, PHP_ROUND_HALF_UP);
-                    $line['weight_pending'] = false;
-                }
-                unset($line);
-                $s['revision']++;
-                $date = (string) ($input['dispatch_date'] ?? '');
-                $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', $date);
-                if ($parsed && $parsed->format('Y-m-d') === $date && $date >= $today) { $s['dispatch_date'] = $date; }
-                break;
             case 'edit':
                 if (!$editable) { throw new \DomainException('Утверждённый состав заблокирован.'); }
                 $s['status'] = 'editing';
@@ -136,6 +169,7 @@ final class Review
                 if ($s['status'] !== 'editing' || $s['revision'] === 0 || $s['reason'] === '') {
                     throw new \DomainException('Сохраните состав и укажите отсутствующие товары.');
                 }
+                self::ready($s['quote']);
                 $s['sent_revision'] = $s['revision'];
                 $s['consent_revision'] = null;
                 $s['status'] = 'awaiting';
@@ -189,9 +223,10 @@ final class Review
             case 'approve':
                 if (!in_array($s['status'], ['pending', 'agreed'], true)) { throw new \DomainException('Состав ещё не согласован либо уже утверждён.'); }
                 if ($s['status'] === 'agreed' && $s['consent_revision'] !== $s['revision']) { throw new \DomainException('Согласие относится к другой версии.'); }
-                foreach ($s['quote']['lines'] as $line) {
-                    if (!empty($line['weight_pending'])) { throw new \DomainException('Сначала укажите фактический вес всех весовых товаров.'); }
+                if (self::hasPacks($s['original']) && $s['status'] !== 'agreed') {
+                    throw new \DomainException('Сначала согласуйте окончательную стоимость с покупателем.');
                 }
+                self::ready($s['quote']);
                 $date = (string) ($input['dispatch_date'] ?? '');
                 if ($s['courier'] && $s['quote']['lines']) {
                     $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', $date);

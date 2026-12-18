@@ -14,6 +14,10 @@ fs.mkdirSync(path.join(wp,'wp-content/mu-plugins'),{recursive:true});
 fs.writeFileSync(path.join(wp,'wp-content/mu-plugins/00-isolation.php'),`<?php
 add_filter('pre_wp_mail',static function(){return true;},PHP_INT_MAX,2);
 add_filter('pre_http_request',static function(){return new WP_Error('isolated','Network disabled');},PHP_INT_MAX,3);
+// MySQL's unsigned LIMIT sentinel exceeds SQLite's signed 64-bit range.
+add_filter('query',static function($sql){
+    return preg_replace('/LIMIT 0, 18446744073709551615$/i', 'LIMIT 0, 9223372036854775807', $sql);
+});
 class Dotypos { public static $keys=['product'=>['field-id'=>'_dotypos_id']]; }
 `);
 fs.copyFileSync(path.join(root,'wordpress/wp-content/mu-plugins/rusky-order-review-guard.php'),path.join(wp,'wp-content/mu-plugins/rusky-order-review-guard.php'));
@@ -41,5 +45,5 @@ const tests=fs.readFileSync(path.join(root,'tests/order-review/full-wordpress.ph
 for (storage of ['posts','hpos']) {
   await run(`define('WP_INSTALLING',true);require '/wordpress/wp-load.php';require_once ABSPATH.'wp-admin/includes/upgrade.php';if(!is_blog_installed()){wp_install('Gastronom isolated','sandbox_admin','sandbox@example.invalid',false,'','sandbox-local-test-only');}if(!class_exists('WooCommerce')){require '/wordpress/wp-content/plugins/woocommerce/woocommerce.php';}WC_Install::install();update_option('active_plugins',['woocommerce/woocommerce.php','gastronom-order-review/gastronom-order-review.php']);update_option('woocommerce_custom_orders_table_enabled','${storage==='hpos'?'yes':'no'}');echo "Fresh isolated WordPress database installed.\\n";`);
   await run(`require '/wordpress/wp-load.php';echo 'WordPress '.get_bloginfo('version').' / WooCommerce '.WC_VERSION."\\n";`);
-  await run(tests);
+  await run(tests+fs.readFileSync(path.join(root,'tests/order-review/weight-checkout.php'),'utf8').slice(5));
 }

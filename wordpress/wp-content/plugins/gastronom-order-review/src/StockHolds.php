@@ -122,6 +122,7 @@ foreach (['woocommerce_checkout_order_created','woocommerce_store_api_checkout_o
 add_action('woocommerce_order_status_changed', static function ($id, $from, $to, $order): void {
     if (!gor_managed($order) || !in_array($to, ['cancelled','failed'], true)) { return; }
     $state=gor_state($order);
+    if ($to === 'failed' && !empty($state['deferred_card']) && $state['status'] === 'awaiting') { return; }
     // Unknown remote execution must retain its hold until a human has reconciled the sale.
     if (in_array($state['status'], ['executing','error','approved'], true)) { return; }
     gor_release_hold($order);

@@ -91,6 +91,8 @@ final class Mail
     {
         $ru = $s['language'] === 'ru';
         $proposal = $kind === 'proposal';
+        $card = $proposal && Review::awaitsCard($s);
+        $pack = $proposal && Review::hasPacks($s['original']) && !empty($s['quote']['lines']);
         $subject = ($proposal ? ($ru ? 'Уточнение состава заказа №' : 'Upresnenie objednávky č. ') : ($ru ? 'Подтверждение заказа №' : 'Potvrdenie objednávky č. ')) . $customer['number'];
         if (!$proposal && !$s['quote']['lines']) { $subject=($ru ? 'Отмена заказа №' : 'Zrušenie objednávky č. ').$customer['number']; }
         $body = '<p>' . ($ru ? 'Здравствуйте' : 'Dobrý deň') . ($customer['name'] !== '' ? ', ' . self::escape($customer['name']) : '') . '!</p>';
@@ -123,7 +125,7 @@ final class Mail
                 $body .= ($ru ? 'С вашего согласия возврат будет осуществлён банковским переводом на IBAN, который вы укажете в ответном письме. Пожалуйста, сообщите IBAN, имя владельца счёта и подтвердите согласие на такой способ возврата.' : 'S vaším súhlasom bude suma vrátená bankovým prevodom na IBAN, ktorý uvediete v odpovedi. Prosíme, pošlite IBAN, meno majiteľa účtu a potvrďte súhlas s týmto spôsobom vrátenia peňazí.') . '</p>';
             }
         } elseif ($balance > 0) {
-            $body .= '<p><strong>' . (!empty($customer['cod']) ? ($ru ? 'К оплате при получении: ' : 'Na úhradu pri prevzatí: ') : ($ru ? 'К доплате: ' : 'Na doplatenie: ')) . self::amount($balance) . '</strong></p>';
+            $body .= '<p><strong>' . (!empty($customer['cod']) ? ($ru ? 'К оплате при получении: ' : 'Na úhradu pri prevzatí: ') : ($card ? ($ru ? 'К оплате: ' : 'Na úhradu: ') : ($ru ? 'К доплате: ' : 'Na doplatenie: '))) . self::amount($balance) . '</strong></p>';
         }
         $body .= '<p>' . ($ru ? 'Оплата: ' : 'Platba: ') . self::escape($customer['payment']) . '<br>' . ($ru ? 'Доставка: ' : 'Doprava: ') . self::escape($customer['shipping']) . '</p>';
         if (!$proposal && $s['dispatch_date'] !== '') {
@@ -133,8 +135,12 @@ final class Mail
         if ($proposal) {
             if ($s['comment'] !== '') { $body .= '<p>' . nl2br(self::escape($s['comment'])) . '</p>'; }
             if (!empty($customer['approval_url'])) {
-                $body .= '<p><a style="display:inline-block;background:#185a7b;color:white;padding:12px 18px;text-decoration:none;border-radius:6px" href="'.self::escape($customer['approval_url']).'">'.($ru ? 'Согласен с изменениями' : 'Súhlasím so zmenami').'</a></p>';
-                $body .= '<p>'.($ru ? 'Откройте ссылку, проверьте изменения и подтвердите согласие. Ссылка действует 7 дней. Мы продолжим обработку после вашего согласия.' : 'Otvorte odkaz, skontrolujte zmeny a potvrďte súhlas. Odkaz platí 7 dní. Pokračovať budeme po vašom súhlase.').'</p>';
+                $label = $card ? ($ru ? 'Утвердить и оплатить заказ' : 'Potvrdiť a zaplatiť objednávku')
+                    : ($pack ? ($ru ? 'Утвердить заказ' : 'Potvrdiť objednávku') : ($ru ? 'Согласен с изменениями' : 'Súhlasím so zmenami'));
+                $body .= '<p><a style="display:inline-block;background:#185a7b;color:white;padding:12px 18px;text-decoration:none;border-radius:6px" href="'.self::escape($customer['approval_url']).'">'.$label.'</a></p>';
+                $body .= '<p>'.($card
+                    ? ($ru ? 'Нажмите кнопку для перехода к оплате. Успешная оплата подтвердит заказ. Ссылка действует 7 дней.' : 'Tlačidlom prejdete k platbe. Úspešná platba potvrdí objednávku. Odkaz platí 7 dní.')
+                    : ($ru ? 'Откройте ссылку, проверьте изменения и подтвердите заказ. Ссылка действует 7 дней.' : 'Otvorte odkaz, skontrolujte zmeny a potvrďte objednávku. Odkaz platí 7 dní.')).'</p>';
                 if (!empty($customer['contact_email'])) { $body .= '<p><a href="'.self::escape('mailto:'.$customer['contact_email'].'?subject='.rawurlencode(($ru ? 'Заказ №' : 'Objednávka č. ').$customer['number'])).'">'.($ru ? 'Связаться с магазином' : 'Kontaktovať obchod').'</a></p>'; }
                 $body .= '<p>'.($ru ? 'Если вы хотите другие изменения, ответьте на это письмо или свяжитесь с магазином.' : 'Ak si želáte ďalšie zmeny, odpovedzte na tento e-mail alebo kontaktujte obchod.').'</p>';
             } else {

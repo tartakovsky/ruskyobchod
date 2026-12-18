@@ -67,6 +67,8 @@ function gor_state(WC_Order $order): array {
     foreach ($order->get_shipping_methods() as $shipping) { if ($shipping->get_method_id() !== 'local_pickup') { $courier = true; } }
     $paid = $order->get_payment_method() !== 'cod' && $order->get_date_paid() ? (int) round((float) $order->get_total('edit') * 100) : 0;
     $state = Review::create(['lines' => $lines, 'shipping' => (int) round(((float) $order->get_shipping_total() + (float) $order->get_shipping_tax()) * 100), 'fees' => $fees], $paid, gor_order_language($order), $courier);
+    $method = $order->get_meta('_gor_weight_checkout', true);
+    if ($method && $method !== 'cod') { $state['deferred_card'] = true; }
     $state['source_fingerprint'] = gor_source_fingerprint($order);
     return $state;
 }
@@ -119,10 +121,22 @@ function gor_normalize_quote(array $input, array $state): array {
         $weighted = $bulk || ($prior && $prior['unit'] === 'kg') || $product->get_meta('_gastronom_weight_preorder', true) === 'yes';
         $rate = Review::money($raw['price'] ?? '');
         if (!$weighted && $qty % 1000 !== 0) { throw new DomainException('Для штучного товара требуется целое количество.'); }
-        $lineTotal = $prior && $prior['qty'] === $qty && $prior['rate'] === $rate ? $prior['total'] : (int) round($qty * $rate / 1000, 0, PHP_ROUND_HALF_UP);
-        $lines[] = ['key' => $prior['key'] ?? wp_generate_uuid4(), 'product_id' => $product->get_id(), 'name' => $product->get_name(), 'qty' => $qty,
-            'rate' => $rate, 'unit' => $weighted ? 'kg' : 'pcs', 'bulk_weight' => $bulk, 'weight_pending' => $weighted && !$bulk && empty($raw['weight_confirmed']),
-            'total' => $lineTotal];
+        $pack = $weighted && !$bulk;
+        $line = ['key' => $prior['key'] ?? wp_generate_uuid4(), 'product_id' => $product->get_id(), 'name' => $product->get_name(), 'qty' => $qty,
+            'rate' => $rate, 'unit' => $weighted ? 'kg' : 'pcs', 'bulk_weight' => $bulk, 'weight_pending' => false];
+        if ($pack) {
+            $units = $raw['ordered_units'] ?? $prior['ordered_units'] ?? 1;
+            if (!preg_match('/^[1-9][0-9]{0,4}$/D', (string) $units)) { throw new DomainException('Укажите целое количество штук.'); }
+            $line['ordered_units'] = (int) $units;
+            foreach (['min','max'] as $bound) {
+                $field = 'weight_'.$bound.'_kg';
+                $line[$field] = (float) ($prior[$field] ?? $product->get_meta('_gastronom_weight_preorder_'.$bound.'_kg', true));
+            }
+            Review::validatePack($line);
+        }
+        $line['total'] = !$pack && $prior && $prior['qty'] === $qty && $prior['rate'] === $rate
+            ? $prior['total'] : (int) round($qty * $rate / 1000, 0, PHP_ROUND_HALF_UP);
+        $lines[] = $line;
     }
     return ['lines' => $lines, 'shipping' => $lines ? $state['original']['shipping'] : 0, 'fees' => $lines ? $state['original']['fees'] : 0];
 }
@@ -149,8 +163,7 @@ function gor_api(WP_REST_Request $request, ?array $customerConsent = null) {
         }
         if ($customerConsent === null && (($request->get_json_params()['action'] ?? '') === 'read')) { return ['state' => $state]; }
         if ($order->get_payment_method() !== 'cod' && $order->get_date_paid() && $state['paid'] !== (int) round((float) $order->get_total('edit') * 100)) {
-            $state['paid'] = (int) round((float) $order->get_total('edit') * 100);
-            $state['version']++;
+            $state = gor_reconcile_payment($order, $state);
             gor_save($order, $state);
             return new WP_Error('gor_payment_changed', 'Получена оплата. Обновите страницу для актуального расчёта.', ['status' => 409]);
         }
@@ -162,6 +175,10 @@ function gor_api(WP_REST_Request $request, ?array $customerConsent = null) {
         } elseif ($action === 'agree') {
             $channel = (string) ($input['consent_channel'] ?? '');
             if (in_array($channel, ['email','phone'], true)) { $input['consent_note'] = 'admin-' . $channel; }
+        }
+        if (in_array($action, ['edit','cancel_edit'], true) && Review::awaitsCard($state)
+            && $order->get_meta('_gor_payment_revision') && !$order->has_status('failed')) {
+            throw new DomainException('Начата оплата. Дождитесь результата платежа.');
         }
         if ($action === 'agree') { $input['consent_at'] = gmdate('Y-m-d H:i:s'); }
         if (in_array($action, ['approve','retry'], true) && in_array($order->get_status(), ['cancelled','refunded','failed','trash'], true)) {
@@ -186,8 +203,9 @@ function gor_api(WP_REST_Request $request, ?array $customerConsent = null) {
         $input['cod'] = $order->get_payment_method() === 'cod';
         $input['order_id'] = $order->get_id();
         $state = Review::command($state, $action, $input, current_time('Y-m-d'), $customerConsent !== null ? 'customer' : (string) get_current_user_id());
+        if ($action === 'proposal') { gor_prepare_weight_payment($order, $state); }
         if ($action === 'approve' && $state['approved_quote']['lines']) { $preparedPlan=gor_plan($order, $state); }
-        if (in_array($action, ['save','weight','cancel_edit','approve'], true)) { gor_reserve($order, $state['quote']); }
+        if (in_array($action, ['save','cancel_edit','approve'], true)) { gor_reserve($order, $state['quote']); }
         if (isset($preparedPlan)) { $order->update_meta_data('_gor_plan', $preparedPlan); }
         gor_save($order, $state); // Persist intent before any external effect.
         if ($action === 'proposal') { gor_deliver($order, $state, 'proposal-' . $state['revision']); }
@@ -270,7 +288,7 @@ add_action('add_meta_boxes', static function (): void {
     if (!$order || !gor_managed($order)) { return; }
     foreach (['shop_order', 'woocommerce_page_wc-orders'] as $screen) {
         // Remove duplicate notice controls; retain the carrier metaboxes.
-        foreach (['woocommerce-order-data', 'woocommerce-order-items', 'postcustom', 'woocommerce-order-downloads'] as $id) { remove_meta_box($id, $screen, 'normal'); }
+        foreach (['gastronom-weight-confirmation', 'woocommerce-order-data', 'woocommerce-order-items', 'postcustom', 'woocommerce-order-downloads'] as $id) { remove_meta_box($id, $screen, 'normal'); }
         remove_meta_box('woocommerce-order-actions', $screen, 'side');
         remove_meta_box('woocommerce-order-notes', $screen, 'side');
         remove_meta_box('rusky-shipping-notice-email', $screen, 'side');
@@ -304,7 +322,7 @@ function gor_render($context): void {
             'endpoint' => rest_url('gastronom-review/v1/orders/' . $order->get_id()), 'products' => rest_url('gastronom-review/v1/products'), 'nonce' => wp_create_nonce('wp_rest')];
         echo '<script type="application/json" id="gor-config">' . wp_json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . '</script>';
         wp_enqueue_style('gor', plugins_url('../assets/review.css', __FILE__), [], '0.3.0');
-        wp_enqueue_script('gor', plugins_url('../assets/review.js', __FILE__), [], '0.3.1', true);
+        wp_enqueue_script('gor', plugins_url('../assets/review.js', __FILE__), [], '0.4.0', true);
     } catch (DomainException $e) { echo '<p>' . esc_html(\Gastronom\OrderReview\AdminLanguage::message($e->getMessage(), gor_admin_language())) . '</p>'; }
 }
 
@@ -342,7 +360,7 @@ foreach (['customer_processing_order', 'customer_on_hold_order'] as $type) {
 add_action('woocommerce_order_details_before_order_table', static function ($order): void {
     if (!gor_managed($order)) { return; }
     $s=gor_state($order);
-    if (in_array($s['status'], ['approved','cancelled'], true) && $s['quote']!==$s['original']) {
+    if (empty($s['deferred_card']) && in_array($s['status'], ['approved','cancelled'], true) && $s['quote']!==$s['original']) {
         echo '<p>'.($s['language']==='ru' ? 'Ниже — первоначальный заказ. Согласованный состав и итог приведены отдельным блоком после него.' : 'Nižšie je pôvodná objednávka. Odsúhlasené zloženie a suma sú uvedené v samostatnej časti za ňou.').'</p>';
     }
 });
@@ -363,15 +381,19 @@ add_action('woocommerce_payment_complete', static function ($id): void {
     $lock = '_gor_lock_' . $order->get_id();
     if (!add_option($lock, time(), '', false)) { return; } // gor_api reconciles again on its next request.
     try {
-        $amount = (int) round((float) $order->get_total('edit') * 100);
-        if ($s['paid'] !== $amount) { $s['paid'] = $amount; $s['version']++; gor_save($order, $s); }
+        $order->read_meta_data(true);
+        $s = $order->get_meta('_gor_state', true);
+        $updated = gor_reconcile_payment($order, $s);
+        if ($updated !== $s) { gor_save($order, $updated); }
+    } catch (DomainException $e) {
+        $order->add_order_note($e->getMessage());
     } finally { delete_option($lock); }
 }, 1000);
 
 add_action('woocommerce_order_details_after_order_table', static function ($order): void {
     if (!gor_managed($order)) { return; }
     $s = gor_state($order);
-    if (in_array($s['status'], ['approved','cancelled'], true) && $s['quote'] !== $s['original']) {
+    if (empty($s['deferred_card']) && in_array($s['status'], ['approved','cancelled'], true) && $s['quote'] !== $s['original']) {
         echo '<section><h2>' . ($s['status']==='cancelled' ? ($s['language']==='ru' ? 'Заказ отменён по согласованию' : 'Objednávka zrušená po dohode') : ($s['language'] === 'ru' ? 'Согласованный состав заказа' : 'Odsúhlasené zloženie objednávky')) . '</h2>' . Mail::table($s['approved_quote'], $s['language']) . '</section>';
     }
 });

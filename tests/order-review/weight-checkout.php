@@ -1,0 +1,99 @@
+<?php
+// Runs after the regular integration suite with network, mail and POS disabled.
+if (!function_exists('gastronom_t')) { function gastronom_t($ru,$sk) { return $ru; } }
+if (!function_exists('rpsf_has_preorder_checkout_cart')) {
+    function rpsf_has_preorder_checkout_cart() { return !empty($GLOBALS['test_pack_cart']); }
+}
+set_current_screen('front');
+if (!WC()->session) { WC()->initialize_session(); }
+if (!WC()->cart) { WC()->initialize_cart(); }
+$gateway = new class extends WC_Payment_Gateway {
+    public function process_payment($order_id) { throw new Exception('Premature charge'); }
+};
+$gateway->id='woocommerce_payments';
+$gateway->title='Card';
+$choices=['woocommerce_payments'=>$gateway,'cod'=>new WC_Gateway_COD()];
+assert_full(apply_filters('woocommerce_available_payment_gateways',$choices)===$choices, 'normal checkout retains its original gateways');
+$pack=new WC_Product_Simple();
+$pack->set_name('Рулет'); $pack->set_regular_price('10'); $pack->set_manage_stock(true); $pack->set_stock_quantity(50);
+foreach (['_gastronom_weight_preorder'=>'yes','_gastronom_weight_preorder_min_kg'=>.35,
+    '_gastronom_weight_preorder_max_kg'=>.45,'_gastronom_cash_stock_kg'=>22.5,'_dotypos_id'=>99011] as $k=>$v) {
+    $pack->update_meta_data($k,$v);
+}
+$pack->save();
+foreach (['cod','woocommerce_payments'] as $method) {
+    $card=$method!=='cod';
+    $w=make_order([$pack,$products[1]]);
+    $GLOBALS['test_pack_cart']=true;
+    $offered=apply_filters('woocommerce_available_payment_gateways',$choices);
+    $choice=$card?'gor_after_weight_woocommerce_payments':'cod';
+    assert_full(isset($offered[$choice]) && !isset($offered['woocommerce_payments']), "$method checkout defers card collection");
+    $w->set_payment_method($offered[$choice]);
+    do_action('woocommerce_checkout_create_order',$w,['payment_method'=>$choice]);
+    assert_full($w->get_payment_method()===$method,"$method preserves native payment selection");
+    $w->update_meta_data('_gastronom_lang','ru');
+    $items=$w->get_items(); $item=reset($items);
+    foreach (['_gastronom_weight_preorder'=>'yes','_gastronom_weight_min_kg'=>.35,
+        '_gastronom_weight_max_kg'=>.45,'_gastronom_price_per_kg'=>25] as $k=>$v) { $item->update_meta_data($k,$v); }
+    $item->save(); $w->save();
+    do_action('woocommerce_checkout_order_created',$w);
+    do_action('woocommerce_checkout_order_processed',$w->get_id(),['payment_method'=>$choice],$w);
+    assert_full($w->needs_payment(), "$method classic checkout uses deferred handler, never free payment_complete");
+    $result=$offered[$choice]->process_payment($w->get_id());
+    $GLOBALS['test_pack_cart']=false;
+    $w=wc_get_order($w->get_id());
+    assert_full($result['result']==='success' && $w->has_status('on-hold'), "$method accepted without invoking card gateway");
+    assert_full(!$w->needs_payment() && !$w->get_date_paid(), "$method no collection before weighing");
+    assert_full(is_wp_error(api_full($w,'approve',['dispatch_date'=>$date])), "$method early approval blocked");
+    api_full($w,'edit');
+    $row=['product_id'=>$pack->get_id(),'key'=>'item-'.$item->get_id(),'ordered_units'=>2,'price'=>'25','quantity'=>'0.420','weight_confirmed'=>true];
+    $input=['quote'=>['lines'=>[$row]],'reason'=>'weight','cause'=>'weight'];
+    assert_full(is_wp_error(api_full($w,'save',$input)), "$method rejects forged weight for two pieces");
+    $input['quote']['lines'][0]['quantity']='0.840';
+    $r=api_full($w,'save',$input);
+    assert_full(!is_wp_error($r) && $r['state']['quote']['lines'][0]['total']===2100, "$method remove missing product and weigh in one edit");
+    $r=api_full($w,'proposal');
+    if (is_wp_error($r)) { throw new Exception($r->get_error_message()); }
+    $w=wc_get_order($w->get_id());
+    $s=gor_state($w);
+    $html=$s['mail']['proposal-1']['message']['html'];
+    assert_full(str_contains($html,$card?'Утвердить и оплатить заказ':'Утвердить заказ'), "$method proposal CTA");
+    assert_full(!$w->get_meta('_gor_sandbox_effects'), "$method proposal has no POS effect");
+    if ($card) {
+        assert_full($w->needs_payment() && (float)$w->get_total()===24.5 && count($w->get_items())===1,'Woo checkout receives exact reviewed amount with shipping');
+        assert_full(is_wp_error(api_full($w,'agree',['consent_channel'=>'phone'])), 'no manual card consent');
+        assert_full(is_wp_error(api_full($w,'payment',['amount'=>'24.50','reference'=>'test'])), 'no manual card payment');
+        $oldKey=$w->get_order_key();
+        api_full($w,'edit');
+        assert_full(!wc_get_order($w->get_id())->needs_payment(), 'editing blocks previous payment link');
+        $input['quote']['lines'][0]['quantity']='0.820';
+        api_full($w,'save',$input);
+        $next=api_full($w,'proposal');
+        $w=wc_get_order($w->get_id());
+        assert_full(!is_wp_error($next) && $w->get_order_key()!==$oldKey && $w->needs_payment()
+            && (float)$w->get_total()===24.0, 'new proposal invalidates previous native payment URL and recalculates');
+        $_POST['payment_method']=$method;
+        do_action('woocommerce_before_pay_action',$w);
+        unset($_POST['payment_method']);
+        assert_full(is_wp_error(api_full($w,'edit')), 'payment in flight freezes the revision');
+        $w->update_status('failed');
+        $w=wc_get_order($w->get_id());
+        assert_full(gor_state($w)['status']==='awaiting' && $w->needs_payment() && isset(gor_hold_book()[$w->get_id()]),'failed payment retains hold and permits retry');
+        $w->payment_complete('sandbox-charge-123');
+        $w=wc_get_order($w->get_id());
+        $s=gor_state($w);
+        assert_full($s['status']==='agreed' && $s['paid']===2400 && !$w->needs_payment(),'Woo payment alone records exact consent');
+        do_action('woocommerce_payment_complete',$w->get_id());
+        assert_full(gor_state(wc_get_order($w->get_id()))['version']===$s['version'],'payment replay idempotent');
+    } else {
+        assert_full(!$w->needs_payment(),'COD never offers card payment');
+        $entry=$s['mail']['proposal-1'];
+        $credentials=['expires'=>$entry['approval_expires'],'token'=>Gastronom\OrderReview\Consent::token($w->get_id(),$s,$w->get_billing_email(),$entry['approval_expires'],wp_salt('auth'))];
+        $req=new WP_REST_Request('POST'); $req->set_url_params(['id'=>$w->get_id()]);
+        $r=gor_api($req,$credentials);
+        assert_full(!is_wp_error($r) && $r['state']['status']==='agreed','customer COD consent without charge');
+    }
+    $r=api_full($w,'approve',['dispatch_date'=>$date]);
+    assert_full(!is_wp_error($r) && $r['state']['status']==='approved', "$method separate final approval");
+    assert_full(is_wp_error(api_full($w,'edit')), "$method final approval locks editor");
+}

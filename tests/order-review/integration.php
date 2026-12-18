@@ -43,7 +43,7 @@ $s=gor_state($o3);$s['quote']['lines'][0]['qty']=3000;$s['quote']['lines'][0]['r
 $q=gor_normalize_quote(['lines'=>[['key'=>'item-1','product_id'=>1,'quantity'=>'3','price'=>'0.33']]],$s);
 assert_test($q['lines'][0]['total']===100,'unchanged discounted line preserves exact cent total');
 $q=gor_normalize_quote(['lines'=>[['product_id'=>4,'quantity'=>'0.375','price'=>'20','weighted'=>false,'weight_confirmed'=>false]]],$s);
-assert_test($q['lines'][0]['unit']==='kg'&&$q['lines'][0]['weight_pending']&&$q['lines'][0]['total']===750,'server derives weight semantics despite client tampering');
+assert_test($q['lines'][0]['unit']==='kg'&&!$q['lines'][0]['weight_pending']&&$q['lines'][0]['total']===750,'server derives weight semantics despite client tampering');
 $o3->paid=true;$r=call_action($o3,'cancel_edit');assert_test($r instanceof WP_Error&&gor_state($o3)['paid']===4000,'late payment reconciled before command');
 $o4=new WC_Order(12004);$GLOBALS['orders'][$o4->id]=$o4;call_action($o4,'edit');$o4->items=[new WC_Order_Item_Product(1,7),new WC_Order_Item_Product(2,29.5)];assert_test(call_action($o4,'cancel_edit') instanceof WP_Error,'out-of-band source item modification blocked');
 echo "\n$checks WordPress adapter checks passed.\n";
@@ -64,7 +64,7 @@ assert_test(gor_hold_book()[$oWeight->id][4]['milli']===500,'unknown weight rese
 call_action($oWeight,'edit');$r=call_action($oWeight,'save',['quote'=>['lines'=>[['product_id'=>4,'quantity'=>'0.375','price'=>'20','weight_confirmed'=>true]]],'reason'=>'Уточнили вес','cause'=>'weight']);
 call_action($oWeight,'proposal');call_action($oWeight,'agree',['consent_note'=>'weight reply']);$r=call_action($oWeight,'approve',['dispatch_date'=>'2026-09-12']);
 assert_test($r['state']['status']==='approved'&&abs($GLOBALS['product_meta'][4]['_gastronom_cash_stock_kg']-1.625)<.000001,'weight approval deducts actual kg, not reserved maximum');
-assert_test($GLOBALS['stock'][4]===3&&gor_held_quantity(4)===0,'remaining kilograms converted to safe piece capacity');
+assert_test($GLOBALS['stock'][4]===3&&gor_held_quantity(4)===0.0,'remaining kilograms converted to safe piece capacity');
 $row=gor_finance_row($oCancel);assert_test($row['original_cents']===4000&&$row['approved_cents']===0&&$row['refunded_cents']===4000,'finance export distinguishes original sale, cancellation and bank refund');
 $oRecovery=new WC_Order(13003);$GLOBALS['orders'][$oRecovery->id]=$oRecovery;$state=Gastronom\OrderReview\Review::command(gor_state($oRecovery),'approve',['version'=>1,'order_id'=>13003,'cod'=>true,'dispatch_date'=>'2026-09-12'],'2026-09-10','1');gor_save($oRecovery,$state);
 $GLOBALS['options']['_gor_lock_13003']=time();

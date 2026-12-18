@@ -52,7 +52,7 @@ class WC_Product {
     private $id;function __construct($id){$this->id=$id;}
     function get_id(){return $this->id;}
     function get_name(){return [1=>'Пельмени «Домашние», 500 г',2=>'Продукты к заказу',3=>'Пельмени «Сибирские», 500 г',4=>'Сыр, на вес'][$this->id];}
-    function get_meta($key,$single=true){if(isset($GLOBALS['product_meta'][$this->id][$key]))return $GLOBALS['product_meta'][$this->id][$key];if($key==='_gastronom_weight_preorder_max_kg')return .5;if($key==='_dotypos_id')return 100+$this->id;if($key==='_gastronom_weight_preorder')return $this->id===4?'yes':'no';return '';}
+    function get_meta($key,$single=true){if(isset($GLOBALS['product_meta'][$this->id][$key]))return $GLOBALS['product_meta'][$this->id][$key];if($key==='_gastronom_weight_preorder_min_kg')return .3;if($key==='_gastronom_weight_preorder_max_kg')return .5;if($key==='_dotypos_id')return 100+$this->id;if($key==='_gastronom_weight_preorder')return $this->id===4?'yes':'no';return '';}
     function update_meta_data($key,$value){$GLOBALS['product_meta'][$this->id][$key]=$value;}
     function save_meta_data(){}
     function managing_stock(){return true;}

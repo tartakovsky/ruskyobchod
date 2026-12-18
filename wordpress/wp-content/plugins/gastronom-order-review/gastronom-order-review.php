@@ -39,3 +39,5 @@ require_once __DIR__ . '/src/Carriers.php';
 require_once __DIR__ . '/src/StockHolds.php';
 
 require_once __DIR__ . '/src/Operations.php';
+
+require_once __DIR__ . '/src/WeightCheckout.php';

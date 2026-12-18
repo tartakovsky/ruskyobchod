@@ -9,7 +9,7 @@ function rounding_check(bool $ok, string $name): void {
     echo 'PASS '.$name."\n";
 }
 function rounding_plan(int $total, int $quantity=6000, int $goods=3600, string $unit='pcs'): array {
-    $s=R::create(['lines'=>[['product_id'=>1,'name'=>'Product','qty'=>$quantity,'total'=>$goods,'rate'=>600,'unit'=>$unit,'weight_pending'=>false]],'shipping'=>$total-$goods,'fees'=>0],0,'ru',true);
+    $s=R::create(['lines'=>[['product_id'=>1,'name'=>'Product','qty'=>$quantity,'total'=>$goods,'rate'=>600,'unit'=>$unit,'bulk_weight'=>$unit==='kg','weight_pending'=>false]],'shipping'=>$total-$goods,'fees'=>0],0,'ru',true);
     $s=R::command($s,'approve',['version'=>$s['version'],'order_id'=>11612,'cod'=>true,'dispatch_date'=>'2026-10-03'],'2026-10-03','test');
     return F::plan($s,11612,true,fn($id)=>['dotypos_id'=>12345]);
 }

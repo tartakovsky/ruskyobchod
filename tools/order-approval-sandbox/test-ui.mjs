@@ -55,7 +55,12 @@ await p.click('[data-action="preview"]');ok(p.q('iframe').dataset.html.includes(
 await p.click('[data-action="send_preview"]');state=(await p.read()).state;fs.writeFileSync(path.join(out,'email-proposal-replacement-ru.html'),state.mail['proposal-1'].message.html);
 p.fill('consent_channel','phone');await p.click('[data-action="agree"]');await p.click('[data-action="edit"]');ok(p.q('[data-action="approve"]').disabled,'editing agreed version requires renewed consent');
 p.screenshot('04-replacement-editor');p.w.close();
-p=await page('weight');p.fill('actual_weight_0','0.375');await p.click('[data-action="weight"]');state=(await p.read()).state;ok(state.status==='pending'&&state.quote.lines[0].total===750&&!state.quote.lines[0].weight_pending,'weight updates without correction or consent');p.w.close();
+p=await page('weight');
+await p.click('[data-action="edit"]');p.fill('qty_0','0.375');
+await p.click('[data-action="preview"]');state=(await p.read()).state;
+ok(state.status==='editing'&&state.quote.lines[0].total===750&&!state.quote.lines[0].weight_pending,'weight and corrections use one editor');
+await p.click('[data-action="send_preview"]');state=(await p.read()).state;
+ok(state.status==='awaiting'&&p.q('[data-action="approve"]').disabled,'weight requires customer consent');p.w.close();
 p=await page('slovak');p.fill('dispatch_date','2026-09-12');await p.click('[data-action="approve"]');state=(await p.read()).state;fs.writeFileSync(path.join(out,'email-confirmation-sk.html'),state.mail.confirmation.message.html);ok(state.mail.confirmation.message.subject.includes('Potvrdenie'),'Slovak actual confirmation');p.w.close();
 p=await page('cod');await p.click('[data-action="edit"]');await p.click('[data-remove="0"]');await p.click('[data-action="preview"]');await p.click('[data-action="send_preview"]');
 await sandbox.request({scenario:'cod',action:'agree',version:(await p.read()).state.version,consent_channel:'email'});

@@ -9,7 +9,8 @@ function gor_approval_url(WC_Order $order, array $state, int $expires): string {
 }
 
 function gor_valid_consent(WC_Order $order, array $state, array $credentials): bool {
-    return !in_array($order->get_status(), ['cancelled','refunded','failed','trash'], true)
+    return !in_array($order->get_status(), ['cancelled','refunded','trash'], true)
+        && ($order->get_status() !== 'failed' || !empty($state['deferred_card']))
         && Consent::valid($order->get_id(), $state, $order->get_billing_email(),
             (int) ($credentials['expires'] ?? 0), (string) ($credentials['token'] ?? ''), wp_salt('auth'), time());
 }
@@ -22,7 +23,8 @@ add_action('template_redirect', static function (): void {
     header('Cache-Control: private, no-store, max-age=0');
     header('Referrer-Policy: no-referrer');
     header('X-Robots-Tag: noindex, nofollow, noarchive');
-    header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+    $nonce = base64_encode(random_bytes(18));
+    header("Content-Security-Policy: script-src 'nonce-$nonce'; default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
     $order = wc_get_order(absint($_GET['gor_review']));
     $credentials = ['expires' => (int) ($_GET['expires'] ?? 0), 'token' => (string) ($_GET['token'] ?? '')];
     $valid = false; $state = null; $error = '';
@@ -33,6 +35,13 @@ add_action('template_redirect', static function (): void {
     $ru = $state && $state['language'] === 'ru';
     $done = $valid && $state['status'] === 'agreed';
     $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+    if ($valid && !$done && \Gastronom\OrderReview\Review::awaitsCard($state)) {
+        if ($method === 'GET' && gor_weight_payable($order, $state)) {
+            wp_safe_redirect($order->get_checkout_payment_url());
+            exit;
+        }
+        $valid = false;
+    }
     if ($valid && $method === 'POST' && ($_POST['decision'] ?? '') === 'agree') {
         $request = new WP_REST_Request('POST');
         $request->set_url_params(['id' => $order->get_id()]);
@@ -57,7 +66,17 @@ add_action('template_redirect', static function (): void {
         $balance = \Gastronom\OrderReview\Review::balance($state);
         if ($balance !== 0) { echo '<p>'.($balance < 0 ? ($ru ? 'К возврату: ' : 'Na vrátenie: ') : ($ru ? 'Остаток к оплате: ' : 'Zostáva zaplatiť: ')).Mail::amount(abs($balance)).'</p>'; }
         if ($state['comment'] !== '') { echo '<p>'.nl2br(esc_html($state['comment'])).'</p>'; }
-        echo '<p>'.($ru ? 'Подтверждая, вы соглашаетесь с этим составом и новой стоимостью заказа.' : 'Potvrdením súhlasíte s týmto zložením a novou cenou objednávky.').'</p><form method="post"><button name="decision" value="agree">'.($ru ? 'Согласен с изменениями' : 'Súhlasím so zmenami').'</button></form>';
+        $cod = $order->get_meta('_gor_weight_checkout') === 'cod' && !empty($state['quote']['lines']);
+        $label = $cod ? ($ru ? 'Утвердить заказ' : 'Potvrdiť objednávku') : ($ru ? 'Согласен с изменениями' : 'Súhlasím so zmenami');
+        echo '<p>'.($ru ? 'Подтверждая, вы соглашаетесь с этим составом и новой стоимостью заказа.' : 'Potvrdením súhlasíte s týmto zložením a novou cenou objednávky.').'</p><form id="gor-consent" method="post"><input type="hidden" name="decision" value="agree"><button type="submit">'.$label.'</button></form>';
+        // A direct, user-activated navigation may submit the signed form. Link previews
+        // and clients without Fetch Metadata retain the explicit confirmation button.
+        if ($cod && $method === 'GET' && ($_SERVER['HTTP_SEC_FETCH_USER'] ?? '') === '?1'
+            && ($_SERVER['HTTP_SEC_FETCH_MODE'] ?? '') === 'navigate'
+            && ($_SERVER['HTTP_SEC_FETCH_DEST'] ?? '') === 'document'
+            && empty($_SERVER['HTTP_SEC_PURPOSE']) && empty($_SERVER['HTTP_PURPOSE'])) {
+            echo '<script nonce="'.esc_attr($nonce).'">if (!document.prerendering && document.visibilityState === "visible") document.getElementById("gor-consent").requestSubmit();</script>';
+        }
     }
     $contact = sanitize_email((string) get_option('woocommerce_email_from_address', get_option('admin_email')));
     echo '<p><a href="'.esc_attr('mailto:'.$contact.'?subject='.rawurlencode($valid ? ($ru ? 'Заказ №' : 'Objednávka č. ').$order->get_order_number() : 'Gastronom')).'">'.($ru ? 'Связаться с магазином' : 'Kontaktovať obchod').'</a></p></main></html>';

@@ -3,22 +3,22 @@
 $holdOrder=make_order($products);
 $p=wc_get_product($products[0]->get_id());wc_update_product_stock($p,1,'set');
 do_action('woocommerce_checkout_order_created',$holdOrder);
-assert_full(gor_held_quantity($p->get_id())===1,'checkout creates durable availability hold');
+assert_full(gor_held_quantity($p->get_id())===1.0,'checkout creates durable availability hold');
 assert_full((float)wc_get_product($p->get_id())->get_stock_quantity()===1.0,'hold leaves physical Woo quantity untouched');
 assert_full((float)wc_get_held_stock_quantity($p)===1.0,'Woo reserved-stock SQL includes new ledger');
 assert_full((float)wc_get_held_stock_quantity($p,$holdOrder->get_id())===0.0,'checkout excludes its own hold');
 $competitor=make_order($products);
 try { gor_reserve($competitor,gor_state($competitor)['quote']); assert_full(false,'final piece contention'); } catch(DomainException $e) { assert_full(true,'competing checkout cannot reserve final piece'); }
 $holdOrder->update_status('cancelled');
-assert_full(gor_held_quantity($p->get_id())===0,'cancellation releases held availability');
+assert_full(gor_held_quantity($p->get_id())===0.0,'cancellation releases held availability');
 wc_update_product_stock($p,10,'set');
 $lost=make_order($products);update_option('gor_sandbox_lost_response',true);
 $r=api_full($lost,'approve',['dispatch_date'=>$date]);
 assert_full($r['state']['status']==='error','real database retains uncertain POS result');
-assert_full(gor_held_quantity($p->get_id())===1,'uncertain execution retains stock hold');
+assert_full(gor_held_quantity($p->get_id())===1.0,'uncertain execution retains stock hold');
 update_option('gor_sandbox_lost_response',false);$r=api_full($lost,'retry');
 assert_full($r['state']['status']==='approved'&&count(wc_get_order($lost->get_id())->get_meta('_gor_sandbox_effects',true))===1,'lost POS response reconciles without duplicate sale');
-assert_full(gor_held_quantity($p->get_id())===0&&(float)wc_get_product($p->get_id())->get_stock_quantity()===9.0,'verified execution settles stock once and releases hold');
+assert_full(gor_held_quantity($p->get_id())===0.0&&(float)wc_get_product($p->get_id())->get_stock_quantity()===9.0,'verified execution settles stock once and releases hold');
 // Actual GLS payload builders, including bulk. Only account/address providers are test doubles.
 foreach(['GLS_SHIPPING_METHOD_PARCEL_LOCKER_ID','GLS_SHIPPING_METHOD_PARCEL_SHOP_ID','GLS_SHIPPING_METHOD_PARCEL_LOCKER_ZONES_ID','GLS_SHIPPING_METHOD_PARCEL_SHOP_ZONES_ID'] as $constant)define($constant,strtolower($constant));
 class GLS_Shipping_Account_Helper { static function get_account_setting($key){return ['client_id'=>123,'client_reference_format'=>'{{order_id}}','content'=>'{{order_total}}','country'=>'SK','insurance_service'=>'no'][$key]??'';} }

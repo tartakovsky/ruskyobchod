@@ -8,7 +8,7 @@ use Gastronom\OrderReview\Reservations as H;
 $n=0;
 function test($ok,$name){global $n;if(!$ok)throw new Exception('FAIL '.$name);$n++;echo "PASS $name\n";}
 function fails($fn,$name){try{$fn();}catch(DomainException $e){test(true,$name);return;}test(false,$name);}
-$quote=['lines'=>[['product_id'=>1,'name'=>'Сыр','unit'=>'kg','qty'=>375,'total'=>750,'rate'=>2000,'weight_pending'=>false],['product_id'=>2,'name'=>'Пельмени','unit'=>'pcs','qty'=>1000,'total'=>600,'rate'=>600,'weight_pending'=>false]],'shipping'=>350,'fees'=>0];
+$quote=['lines'=>[['product_id'=>1,'name'=>'Сыр','unit'=>'kg','bulk_weight'=>true,'qty'=>375,'total'=>750,'rate'=>2000,'weight_pending'=>false],['product_id'=>2,'name'=>'Пельмени','unit'=>'pcs','qty'=>1000,'total'=>600,'rate'=>600,'weight_pending'=>false]],'shipping'=>350,'fees'=>0];
 $s=R::create($quote,0,'ru',true);
 fails(fn()=>F::plan($s,12,true,fn($id)=>[]),'unapproved payload blocked');
 $s=R::command($s,'approve',['version'=>1,'order_id'=>12,'cod'=>true,'dispatch_date'=>'2026-09-12'],'2026-09-10','1');

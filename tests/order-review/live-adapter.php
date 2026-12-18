@@ -21,7 +21,7 @@ live_check($receipt['completed_at']===1789114200,'remote millisecond timestamps 
 $o->meta['_gor_execution']=['completed_at'=>$receipt['completed_at']];gor_reserve($o,$s['quote']);
 gor_settle_live_stock($o,$s);
 live_check($GLOBALS['stock'][1]===47.0&&$GLOBALS['stock'][2]===47.0,'release stock adapter sets authoritative stock without extra deduction');
-live_check(gor_held_quantity(1)===0,'release stock adapter frees completed hold');
+live_check(gor_held_quantity(1)===0.0,'release stock adapter frees completed hold');
 gor_settle_live_stock($o,$s);live_check($GLOBALS['stock'][1]===47.0,'repeated reconciliation does not subtract sold quantities');
 $GLOBALS['stock_row']['stockStatusVersionDate']=1789114100000;
 try{gor_settle_live_stock($o,$s);live_check(false,'stale stock');}catch(DomainException $e){live_check(true,'pre-receipt warehouse snapshot rejected');}
