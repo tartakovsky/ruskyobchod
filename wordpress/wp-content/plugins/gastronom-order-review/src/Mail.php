@@ -41,6 +41,12 @@ final class Mail
     {
         $rows = [];
         foreach ($quote['lines'] as $line) {
+            // Compare pack counts only. The actual grams are shown separately.
+            if ($line['unit'] === 'kg' && empty($line['bulk_weight']) && !empty($line['ordered_units'])) {
+                $line['qty'] = (int) $line['ordered_units'] * 1000;
+                $line['unit'] = 'pcs';
+                $line['pack'] = true;
+            }
             $key = $line['product_id'];
             if (!isset($rows[$key])) { $rows[$key] = $line; $rows[$key]['qty'] = 0; $rows[$key]['total'] = 0; }
             $rows[$key]['qty'] += $line['qty'];
@@ -63,12 +69,17 @@ final class Mail
         $rows = ''; $shortage = false;
         foreach ($original as $id => $old) {
             $new = $proposed[$id] ?? null;
-            if ($new && (!empty($old['weight_pending']) || $old['unit'] !== $new['unit'])) { continue; }
+            if ($new && ((!empty($old['weight_pending']) && empty($old['pack'])) || $old['unit'] !== $new['unit'])) { continue; }
             $qty = $new['qty'] ?? 0;
-            if ($qty === $old['qty'] && $new && $new['total'] === $old['total']) { continue; }
+            if ($qty === $old['qty'] && $new && (!empty($old['pack']) || $new['total'] === $old['total'])) { continue; }
             $missing = max(0, $old['qty'] - $qty);
-            $absence = ($s['cause'] ?? 'absence') === 'absence' && $missing > 0;
+            $absence = ($s['cause'] ?? 'auto') === 'absence' && $missing > 0;
             $shortage = $shortage || $absence;
+            if (!$new && !$absence) {
+                $rows .= '<li>'.($ru ? 'Предлагаем убрать из заказа ' : 'Navrhujeme odobrať z objednávky ')
+                    .'<strong>'.self::escape($old['name']).'</strong> — '.rtrim(self::quantity($old['qty'], $old, $ru), '.').'.</li>';
+                continue;
+            }
             $rows .= '<li><strong>'.self::escape($old['name']).'</strong>: '
                 .($ru ? 'заказано ' : 'objednané ').self::quantity($old['qty'], $old, $ru)
                 .($ru ? '; предлагаем ' : '; navrhujeme ').self::quantity($qty, $old, $ru)

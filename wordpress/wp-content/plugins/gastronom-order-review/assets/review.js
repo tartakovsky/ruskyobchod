@@ -64,7 +64,7 @@
     if(state.status==='editing')updateDraftTotal();
   }
   function editBlock() {
-    if(!draft)draft={lines:state.quote.lines.map(l=>({...l,quantity:l.weight_pending?'':String(l.qty/1000),price:(l.rate/100).toFixed(2),weighted:l.unit==='kg'})),reason:state.reason,cause:state.quote.lines.some(l=>l.weight_pending)?'weight':state.cause||'absence',comment:state.comment};
+    if(!draft)draft={lines:state.quote.lines.map(l=>({...l,quantity:l.weight_pending?'':String(l.qty/1000),price:(l.rate/100).toFixed(2),weighted:l.unit==='kg'})),comment:state.comment};
     const rows=draft.lines.map((l,i)=>{
       const pack=l.weighted&&!l.bulk_weight;
       const hint=pack&&l.weight_min_kg&&l.weight_max_kg
@@ -80,7 +80,6 @@
     }).join('');
     return `<section class="gor-edit"><h3>${t('Изменение состава','Úprava zloženia')}</h3><div id="gor-lines">${rows}</div>
       <div class="gor-inline">${input('search',t('Добавить товар на замену','Pridať náhradný produkt'))}${button('search',t('Найти товар','Nájsť produkt'))}</div><div class="gor-search-results"></div>
-      <label><span class="gor-label">${t('Причина корректировки','Dôvod úpravy')}</span><select name="cause">${[['weight',t('Уточнение веса','Upresnenie hmotnosti')],['absence',t('Недостаточно товара','Nedostatok tovaru')],['customer',t('По просьбе клиента','Na žiadosť zákazníka')]].map(([value,label])=>`<option value="${value}" ${draft.cause===value?'selected':''}>${label}</option>`).join('')}</select></label>
       <label><span class="gor-label">${t('Комментарий клиенту — необязательно; язык: ','Komentár zákazníkovi — nepovinný; jazyk: ')}${state.language.toUpperCase()}</span><textarea name="comment">${esc(draft.comment)}</textarea></label>
       <p class="gor-summary" id="gor-draft-total"></p><div class="gor-controls">${button('save',t('Сохранить расчёт','Uložiť výpočet'))}${button('preview',t('Предпросмотр письма','Náhľad e-mailu'),true)}${button('cancel_edit',t('Отменить корректировку','Zrušiť úpravu'))}</div></section>`;
   }
@@ -88,8 +87,7 @@
   function readDraft() {
     if(!draft)return;
     draft.lines.forEach((l,i)=>{l.quantity=val('qty_'+i);l.price=val('price_'+i);if(l.weighted&&!l.bulk_weight)l.ordered_units=val('units_'+i);});
-    draft.reason=state.language==='ru'?'Изменение состава и стоимости заказа.':'Úprava zloženia a ceny objednávky.';
-    draft.cause=val('cause');draft.comment=val('comment');
+    draft.comment=val('comment');
   }
   function updateDraftTotal() {
     readDraft();let sum=draft.lines.length?state.original.shipping+state.original.fees:0;
@@ -127,7 +125,7 @@
       try{const products=window.gorProducts?await window.gorProducts(val('search')):await fetch(config.products+'?search='+encodeURIComponent(val('search')),{headers:{'X-WP-Nonce':config.nonce}}).then(r=>r.json());root.querySelector('.gor-search-results').innerHTML=products.map(p=>`<button type="button" data-product="${esc(JSON.stringify(p))}">${esc(p.name)} — ${esc(p.price)} €</button>`).join('')||t('Товары не найдены','Produkty sa nenašli');}catch(ex){error=ex.message;render();}return;
     }
     const dispatch=val('dispatch_date');let data={};
-    if(action==='save'||action==='preview'){readDraft();data={quote:{lines:draft.lines},reason:draft.reason,cause:draft.cause,comment:draft.comment};}
+    if(action==='save'||action==='preview'){readDraft();data={quote:{lines:draft.lines},comment:draft.comment};}
     if(action==='agree')data.consent_channel=val('consent_channel');
     if(['preview_confirmation','approve'].includes(action))data.dispatch_date=dispatch;
 

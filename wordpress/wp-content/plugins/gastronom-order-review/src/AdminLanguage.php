@@ -24,7 +24,7 @@ final class AdminLanguage
             'Некорректная позиция заказа.' => 'Nesprávna položka objednávky.',
             'Некорректный итог.' => 'Nesprávna výsledná suma.',
             'Доставка и сборы сохраняются по исходному заказу.' => 'Doprava a poplatky zostávajú podľa pôvodnej objednávky.',
-            'Сохраните состав и укажите отсутствующие товары.' => 'Uložte zloženie a uveďte chýbajúce produkty.',
+            'Сначала сохраните изменения заказа.' => 'Najprv uložte zmeny objednávky.',
             'Сначала отправьте актуальное предложение клиенту.' => 'Najprv pošlite zákazníkovi aktuálny návrh.',
             'Укажите способ получения согласия клиента.' => 'Uveďte spôsob získania súhlasu zákazníka.',
             'Возврат по текущему расчёту не требуется.' => 'Podľa aktuálneho výpočtu vrátenie peňazí nie je potrebné.',

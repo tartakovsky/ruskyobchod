@@ -52,7 +52,7 @@ final class Review
             'courier' => $courier, 'dispatch_date' => '', 'sent_revision' => null,
             'consent_revision' => null, 'consent_note' => '', 'iban' => '', 'holder' => '',
             'bank_consent' => false, 'mail' => [], 'history' => [], 'effect' => null,
-            'reason' => '', 'cause' => 'absence', 'comment' => '', 'approved_quote' => null,
+            'cause' => null, 'comment' => '', 'approved_quote' => null,
         ];
     }
 
@@ -156,13 +156,13 @@ final class Review
                 $s['quote'] = $quote;
                 $s['revision']++;
                 $s['consent_revision'] = null;
-                $s['reason'] = trim((string) ($input['reason'] ?? ''));
-                $s['cause'] = in_array($input['cause'] ?? '', ['absence','weight','customer'], true) ? $input['cause'] : 'absence';
+                // Keep the signed field for existing links. New proposals describe the diff.
+                $s['cause'] = 'auto';
                 $s['comment'] = trim((string) ($input['comment'] ?? ''));
                 break;
             case 'proposal':
-                if ($s['status'] !== 'editing' || $s['revision'] === 0 || $s['reason'] === '') {
-                    throw new \DomainException('Сохраните состав и укажите отсутствующие товары.');
+                if ($s['status'] !== 'editing' || $s['revision'] === 0 || ($s['cause'] !== 'auto' && empty($s['reason']))) {
+                    throw new \DomainException('Сначала сохраните изменения заказа.');
                 }
                 self::ready($s['quote']);
                 $s['sent_revision'] = $s['revision'];
@@ -188,7 +188,7 @@ final class Review
                 $s['revision']++;
                 $s['consent_revision'] = null;
                 $s['reason'] = $s['comment'] = '';
-                $s['cause'] = 'customer';
+                $s['cause'] = null;
                 break;
             case 'bank':
                 if (self::balance($s) >= 0) { throw new \DomainException('Возврат по текущему расчёту не требуется.'); }

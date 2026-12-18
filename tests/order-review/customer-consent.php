@@ -30,6 +30,9 @@ $o=proposal(18004);$before=$o->meta;$r=action($o,'read');cc($before===$o->meta&&
 $old=gor_state($o);$old['mail']['proposal-1']=['status'=>'sent','message'=>['html'=>'old email']];gor_save($o,$old);$r=action($o,'agree',['consent_channel'=>'email']);cc($r['state']['status']==='agreed','existing emails remain compatible with manual consent');
 $line=['product_id'=>1,'name'=>'Товар <script>','qty'=>3000,'rate'=>900,'total'=>2700,'unit'=>'pcs','weight_pending'=>false];
 $s=Review::create(['lines'=>[$line],'shipping'=>0,'fees'=>0],0,'ru',false);$s['quote']['lines'][0]['qty']=1000;$s['quote']['lines'][0]['total']=900;
+$auto=Mail::changes($s);
+cc(str_contains($auto,'заказано 3 шт.') && str_contains($auto,'предлагаем 1 шт.') && !str_contains($auto,'не хватает'),'automatic comparison does not invent a shortage');
+$s['cause']='absence'; // Legacy signed proposals retain their explicit explanation.
 $text=Mail::changes($s);cc(str_contains($text,'заказано 3 шт.')&&str_contains($text,'предлагаем 1 шт.')&&str_contains($text,'не хватает 2 шт.')&&str_contains($text,'Приносим извинения'),'partial shortage identifies exact missing quantity with apology');
 cc(str_contains($text,'&lt;script&gt;')&&!str_contains($text,'<script>'),'shortage names escaped');
 $s['quote']['lines']=[];cc(str_contains(Mail::changes($s),'не хватает 3 шт.'),'full removal identifies full missing quantity');

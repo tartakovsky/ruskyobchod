@@ -15,7 +15,7 @@ async function click(s){w.document.querySelector(s).click();await active;await n
 await click('[data-action="edit"]');assert.equal(w.document.querySelector('[name="reason"]'),null);
 await click('[data-remove="0"]');await click('[data-action="preview"]');
 const letter=w.document.querySelector('iframe').dataset.html;
-assert.ok(letter.includes('Новый состав заказа'));assert.ok(!letter.includes('Первоначальный состав'));assert.ok(letter.includes('не хватает 1 шт.'));assert.ok(letter.includes('IBAN'));assert.ok(letter.includes('40,00')&&letter.includes('34,00'));
+assert.ok(letter.includes('Новый состав заказа'));assert.ok(!letter.includes('Первоначальный состав'));assert.ok(letter.includes('Предлагаем убрать из заказа')&&!letter.includes('не хватает'));assert.ok(letter.includes('IBAN'));assert.ok(letter.includes('40,00')&&letter.includes('34,00'));
 console.log('PASS: preview, automatic description, one composition, old/new totals, refund details');
 w.close();
 const wc=await sandbox.request({scenario:'weight',action:'reset'});
@@ -27,7 +27,7 @@ async function weightAction(action) {
   await new Promise(resolve=>setTimeout(resolve,50));
 }
 await weightAction('edit');
-assert.equal(ww.document.querySelector('[name="cause"]').value,'weight');
+assert.equal(ww.document.querySelector('[name="cause"]'),null);
 assert.ok(ww.document.body.textContent.includes('300–500'));
 ww.document.querySelector('[name="qty_0"]').value='0.502';
 await weightAction('save');

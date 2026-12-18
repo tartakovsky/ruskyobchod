@@ -22,7 +22,7 @@ const query=JSON.stringify(credentials);
 async function request(method='GET',post={},args=query){return run(`$_GET=json_decode('${args}',true);$_POST=json_decode('${JSON.stringify(post)}',true);$_SERVER['REQUEST_METHOD']='${method}';do_action('template_redirect');`);}
 async function read(){return JSON.parse((await run(`$o=wc_get_order(${data.id});echo wp_json_encode(['state'=>gor_state($o),'total'=>$o->get_total(),'stock'=>wc_get_product(${data.product})->get_stock_quantity(),'effects'=>$o->get_meta('_gor_sandbox_effects',true),'original'=>$o->get_items() ? count($o->get_items()) : 0]);`)).text);}
 const before=await read();let response=await request();
-ok(response.text.includes('Согласен с изменениями')&&response.text.includes('не хватает 2 шт.'),'real WordPress GET renders explicit acceptance and exact shortage');
+ok(response.text.includes('Согласен с изменениями')&&response.text.includes('заказано 3 шт.')&&response.text.includes('предлагаем 1 шт.')&&!response.text.includes('не хватает'),'real WordPress GET renders explicit acceptance and exact quantity change');
 ok(JSON.stringify(await read())===JSON.stringify(before),'email-scanner GET does not change order, agreement or stock');
 let headers=JSON.stringify(response.headers).toLowerCase();ok(headers.includes('no-store')&&headers.includes('no-referrer')&&headers.includes('noindex'),'customer page has private cache and referral headers');
 response=await request('GET',{},JSON.stringify({...credentials,token:'0'.repeat(64)}));ok(response.text.includes('Ссылка недействительна')&&JSON.stringify(await read())===JSON.stringify(before),'forged HTTP link cannot read proposal or modify order');

@@ -47,7 +47,7 @@ foreach (['cod','woocommerce_payments'] as $method) {
     assert_full(is_wp_error(api_full($w,'approve',['dispatch_date'=>$date])), "$method early approval blocked");
     api_full($w,'edit');
     $row=['product_id'=>$pack->get_id(),'key'=>'item-'.$item->get_id(),'ordered_units'=>2,'price'=>'25','quantity'=>'0','weight_confirmed'=>true];
-    $input=['quote'=>['lines'=>[$row]],'reason'=>'weight','cause'=>'weight'];
+    $input=['quote'=>['lines'=>[$row]]];
     assert_full(is_wp_error(api_full($w,'save',$input)), "$method rejects zero weight");
     $input['quote']['lines'][0]['quantity']='0.902';
     $over=api_full($w,'save',$input);
@@ -61,6 +61,8 @@ foreach (['cod','woocommerce_payments'] as $method) {
     $w=wc_get_order($w->get_id());
     $s=gor_state($w);
     $html=$s['mail']['proposal-'.$s['revision']]['message']['html'];
+    assert_full(str_contains($html,'Предлагаем убрать из заказа') && str_contains($html,'фактический вес 840 г')
+        && !str_contains($html,'не хватает'), "$method combined changes with no reason selected");
     assert_full(str_contains($html,$card?'Утвердить и оплатить заказ':'Утвердить заказ'), "$method proposal CTA");
     assert_full(!$w->get_meta('_gor_sandbox_effects'), "$method proposal has no POS effect");
     if ($card) {
