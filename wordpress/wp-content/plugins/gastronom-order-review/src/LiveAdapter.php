@@ -11,7 +11,10 @@ function gor_live_transport(WC_Order $order): Gastronom\OrderReview\DotyposTrans
     $branch=rdf_branch_id($context);
     if (is_wp_error($branch)) { throw new DomainException($branch->get_error_message()); }
     $get=static function ($path) use ($context): array {
-        $value=rdf_api_get($context, $path);
+        // Dotypos returns 404 for an empty filtered order collection.
+        // Normalize only the known lookup endpoint, never arbitrary API failures.
+        $emptyLookup=str_starts_with($path, '/orders?') && str_contains($path, 'filter=externalId%7Ceq%7C');
+        $value=rdf_api_get($context, $path, $emptyLookup);
         if (is_wp_error($value)) { throw new DomainException($value->get_error_message()); }
         if (!is_array($value)) { throw new DomainException('Пустой ответ Dotypos.'); }
         return $value;

@@ -86,7 +86,7 @@ final class Review
             case 'weight':
                 if ($s['status'] !== 'pending') { throw new \DomainException('Вес уточняется до согласования и утверждения.'); }
                 foreach ($s['quote']['lines'] as &$line) {
-                    if ($line['unit'] !== 'kg') { continue; }
+                    if ($line['unit'] !== 'kg' || !empty($line['bulk_weight'])) { continue; }
                     $qty = self::quantity($input['weights'][$line['key']] ?? '');
                     $min = (float) ($line['weight_min_kg'] ?? 0);
                     $max = (float) ($line['weight_max_kg'] ?? 0);

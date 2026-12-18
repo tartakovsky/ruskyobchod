@@ -9,11 +9,13 @@ final class DotyposTransport
     private $post;
     private int $branch;
     private int $paymentMethod;
+    private $wait;
 
-    public function __construct(callable $get, callable $post, int $branch, int $paymentMethod)
+    public function __construct(callable $get, callable $post, int $branch, int $paymentMethod, ?callable $wait = null)
     {
         if ($branch <= 0 || $paymentMethod <= 0) { throw new \DomainException('Не настроена касса или способ оплаты.'); }
         $this->get=$get; $this->post=$post; $this->branch=$branch; $this->paymentMethod=$paymentMethod;
+        $this->wait=$wait ?? static function(int $seconds): void { sleep($seconds); };
     }
 
     public function lookup(string $externalId): array
@@ -60,8 +62,17 @@ final class DotyposTransport
         // Even an error response may mean a fiscalized sale (e.g. printer failure).
         // The authoritative receipt read is therefore mandatory; no speculative stock fallback.
         ($this->post)('/branches/'.$this->branch.'/pos-actions', $payload);
-        $matches=$this->lookup($payload['external-id']);
-        if (count($matches)!==1) { throw new \DomainException('Ожидается синхронизация результата кассы.'); }
-        return $matches[0];
+        // The POS and cloud synchronize asynchronously. Wait only for reads;
+        // never repeat the sale POST, including after a network or printer error.
+        for ($attempt=0; $attempt<4; $attempt++) {
+            $matches=$this->lookup($payload['external-id']);
+            if (count($matches)>1) { throw new \DomainException('Найдены несколько чеков. Нужна ручная сверка кассы.'); }
+            if (count($matches)===1) {
+                try { Executor::validate($matches[0], $plan); return $matches[0]; }
+                catch (\DomainException $e) { if ($attempt===3) { throw $e; } }
+            }
+            if ($attempt<3) { ($this->wait)(1 << $attempt); }
+        }
+        throw new \DomainException('Ожидается синхронизация результата кассы.');
     }
 }

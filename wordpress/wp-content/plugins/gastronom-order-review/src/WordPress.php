@@ -19,20 +19,44 @@ function gor_order_language(WC_Order $order): string {
     return $order->get_meta('_gastronom_lang', true) === 'ru' ? 'ru' : 'sk';
 }
 
+function gor_is_bulk_weight(WC_Product $product): bool {
+    return $product->get_meta('_gls_weighted', true) === 'yes'
+        && $product->get_meta('_gastronom_weight_preorder', true) !== 'yes';
+}
+
 function gor_state(WC_Order $order): array {
     $state = $order->get_meta('_gor_state', true);
-    if (is_array($state) && ($state['schema'] ?? null) === 1) { $state['language'] = gor_order_language($order); return $state; }
+    if (is_array($state) && ($state['schema'] ?? null) === 1) {
+        $state['language'] = gor_order_language($order);
+        // Keep the exact contents bound to already-issued consent links and active execution.
+        if (in_array($state['status'], ['pending', 'editing', 'approved'], true)) {
+            foreach (['original', 'quote', 'approved_quote'] as $key) {
+                if (!isset($state[$key]['lines'])) { continue; }
+                foreach ($state[$key]['lines'] as &$line) {
+                    if ($line['unit'] !== 'pcs') { continue; }
+                    $product = wc_get_product($line['product_id']);
+                    if ($product && gor_is_bulk_weight($product)) {
+                        $line['unit'] = 'kg';
+                        $line['bulk_weight'] = true;
+                    }
+                }
+                unset($line);
+            }
+        }
+        return $state;
+    }
     if ($state !== '' && $state !== null) { throw new DomainException('Данные корректировки повреждены. Требуется восстановить сохранённую версию.'); }
     $lines = [];
     foreach ($order->get_items() as $item) {
         $product = $item->get_product();
         if (!$product) { throw new DomainException('Товар исходного заказа удалён из каталога. Требуется восстановить привязку.'); }
         $weighted = $item->get_meta('_gastronom_weight_preorder', true) === 'yes';
+        $bulk = !$weighted && gor_is_bulk_weight($product);
         $weight = (float) $item->get_meta('_gastronom_actual_weight_kg', true);
         $gross = (float) $item->get_total() + (float) $item->get_total_tax();
         $qty = $weighted && $weight > 0 ? $weight : (float) $item->get_quantity();
         $lines[] = ['key' => 'item-' . $item->get_id(), 'product_id' => $product->get_id(), 'name' => $item->get_name(), 'qty' => (int) round($qty * 1000),
-            'total' => (int) round($gross * 100), 'unit' => $weighted ? 'kg' : 'pcs', 'weight_pending' => $weighted && $weight <= 0,
+            'total' => (int) round($gross * 100), 'unit' => ($weighted || $bulk) ? 'kg' : 'pcs', 'bulk_weight' => $bulk, 'weight_pending' => $weighted && $weight <= 0,
             'weight_min_kg' => (float) $item->get_meta('_gastronom_weight_min_kg', true), 'weight_max_kg' => (float) $item->get_meta('_gastronom_weight_max_kg', true), 'ordered_units' => (float) $item->get_quantity(),
             'rate' => $weighted ? (int) round((float) $item->get_meta('_gastronom_price_per_kg', true) * 100) : (int) round($gross / max($qty, 0.001) * 100)];
     }
@@ -91,12 +115,13 @@ function gor_normalize_quote(array $input, array $state): array {
             if (!empty($raw['key']) && ($old['key'] ?? '') === $raw['key'] && $old['product_id'] === $product->get_id()) { $prior = $old; break; }
         }
         // Product type is a catalog/order fact, never a browser-supplied bypass of weight confirmation.
-        $weighted = ($prior && $prior['unit'] === 'kg') || $product->get_meta('_gastronom_weight_preorder', true) === 'yes';
+        $bulk = !empty($prior['bulk_weight']) || gor_is_bulk_weight($product);
+        $weighted = $bulk || ($prior && $prior['unit'] === 'kg') || $product->get_meta('_gastronom_weight_preorder', true) === 'yes';
         $rate = Review::money($raw['price'] ?? '');
         if (!$weighted && $qty % 1000 !== 0) { throw new DomainException('Для штучного товара требуется целое количество.'); }
         $lineTotal = $prior && $prior['qty'] === $qty && $prior['rate'] === $rate ? $prior['total'] : (int) round($qty * $rate / 1000, 0, PHP_ROUND_HALF_UP);
         $lines[] = ['key' => $prior['key'] ?? wp_generate_uuid4(), 'product_id' => $product->get_id(), 'name' => $product->get_name(), 'qty' => $qty,
-            'rate' => $rate, 'unit' => $weighted ? 'kg' : 'pcs', 'weight_pending' => $weighted && empty($raw['weight_confirmed']),
+            'rate' => $rate, 'unit' => $weighted ? 'kg' : 'pcs', 'bulk_weight' => $bulk, 'weight_pending' => $weighted && !$bulk && empty($raw['weight_confirmed']),
             'total' => $lineTotal];
     }
     return ['lines' => $lines, 'shipping' => $lines ? $state['original']['shipping'] : 0, 'fees' => $lines ? $state['original']['fees'] : 0];
@@ -228,7 +253,7 @@ add_action('rest_api_init', static function (): void {
         foreach ($ids as $id) {
             $p = wc_get_product($id);
             if (!$p || $p->is_type('variable')) { continue; }
-            $result[] = ['id' => $id, 'name' => wp_strip_all_tags($p->get_formatted_name()), 'weighted' => $p->get_meta('_gastronom_weight_preorder', true) === 'yes', 'price' => number_format((float) wc_get_price_including_tax($p), 2, '.', '')];
+            $result[] = ['id' => $id, 'name' => wp_strip_all_tags($p->get_formatted_name()), 'weighted' => gor_is_bulk_weight($p) || $p->get_meta('_gastronom_weight_preorder', true) === 'yes', 'bulk_weight' => gor_is_bulk_weight($p), 'price' => number_format((float) wc_get_price_including_tax($p), 2, '.', '')];
         }
         return $result;
     }]);
@@ -279,7 +304,7 @@ function gor_render($context): void {
             'endpoint' => rest_url('gastronom-review/v1/orders/' . $order->get_id()), 'products' => rest_url('gastronom-review/v1/products'), 'nonce' => wp_create_nonce('wp_rest')];
         echo '<script type="application/json" id="gor-config">' . wp_json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . '</script>';
         wp_enqueue_style('gor', plugins_url('../assets/review.css', __FILE__), [], '0.3.0');
-        wp_enqueue_script('gor', plugins_url('../assets/review.js', __FILE__), [], '0.3.0', true);
+        wp_enqueue_script('gor', plugins_url('../assets/review.js', __FILE__), [], '0.3.1', true);
     } catch (DomainException $e) { echo '<p>' . esc_html(\Gastronom\OrderReview\AdminLanguage::message($e->getMessage(), gor_admin_language())) . '</p>'; }
 }
 

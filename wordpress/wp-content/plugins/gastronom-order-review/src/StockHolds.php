@@ -9,10 +9,14 @@ function gor_hold_book(): array {
     return $book;
 }
 
-function gor_held_quantity(int $product, int $exclude=0): int {
-    $qty=0;
+function gor_held_quantity(int $product, int $exclude=0): float {
+    $qty=0.0;
+    $item=wc_get_product($product);
+    $bulk=$item && gor_is_bulk_weight($item);
     foreach (gor_hold_book() as $id=>$rows) {
-        if ((int)$id !== $exclude) { $qty+=(int)($rows[$product]['pieces'] ?? 0); }
+        if ((int)$id !== $exclude) {
+            $qty+=$bulk ? (int)($rows[$product]['milli'] ?? 0)/1000 : (int)($rows[$product]['pieces'] ?? 0);
+        }
     }
     return $qty;
 }
@@ -24,7 +28,11 @@ function gor_hold_requirements(array $quote): array {
         if (!$p || !$p->managing_stock()) { throw new DomainException('Для резерва требуется управляемый остаток товара '.$line['name']); }
         $id=$p->get_stock_managed_by_id();
         $qty=$line['qty'];
-        if ($line['unit']==='kg') {
+        $bulk=gor_is_bulk_weight($p);
+        if ($bulk) {
+            $pieces=$qty/1000;
+            $milli=$qty;
+        } elseif ($line['unit']==='kg') {
             $max=(float)$p->get_meta('_gastronom_weight_preorder_max_kg', true);
             if ($max<=0) { $max=(float)$p->get_meta('_gastronom_weight_preorder_min_kg', true); }
             if ($max<=0) { throw new DomainException('Укажите максимальную массу упаковки для резерва '.$line['name']); }
@@ -32,7 +40,7 @@ function gor_hold_requirements(array $quote): array {
             $pieces=!empty($line['weight_pending']) ? (int)ceil($qty/1000) : (int)ceil($qty/($max*1000));
             $milli=!empty($line['weight_pending']) ? (int)ceil($pieces*$max*1000) : $qty;
         } else { $pieces=(int)ceil($qty/1000); $milli=$qty; }
-        $rows[$id]=['pieces'=>($rows[$id]['pieces'] ?? 0)+$pieces,'milli'=>($rows[$id]['milli'] ?? 0)+$milli,'unit'=>$line['unit']];
+        $rows[$id]=['pieces'=>($rows[$id]['pieces'] ?? 0)+$pieces,'milli'=>($rows[$id]['milli'] ?? 0)+$milli,'unit'=>$bulk ? 'kg' : $line['unit']];
     }
     return $rows;
 }
@@ -46,7 +54,7 @@ function gor_reserve(WC_Order $order, array $quote): void {
             $p=wc_get_product($id);
             $stock=(float)$p->get_stock_quantity('edit');
             $held=(float)wc_get_held_stock_quantity($p, $order->get_id());
-            if ($row['pieces']>$stock-$held) { throw new DomainException('Недостаточно доступного остатка: '.$p->get_name()); }
+            if ($row['pieces']>$stock-$held+0.000001) { throw new DomainException('Недостаточно доступного остатка: '.$p->get_name()); }
         }
         $book[$order->get_id()]=$rows;
         if (!update_option('gor_stock_holds', $book, false) && gor_hold_book()!==$book) { throw new DomainException('Не удалось сохранить резерв.'); }
@@ -71,7 +79,9 @@ function gor_settle_sandbox_stock(WC_Order $order, array $state): void {
             $target=[];
             foreach (gor_hold_requirements($state['approved_quote']) as $id=>$row) {
                 $p=wc_get_product($id);
-                if ($row['unit']==='kg') {
+                if (gor_is_bulk_weight($p)) {
+                    $target[$id]=['quantity'=>max(0, (float)$p->get_stock_quantity('edit')-$row['milli']/1000)];
+                } elseif ($row['unit']==='kg') {
                     $max=(float)$p->get_meta('_gastronom_weight_preorder_max_kg', true);
                     if ($max<=0) { $max=(float)$p->get_meta('_gastronom_weight_preorder_min_kg', true); }
                     $raw=$p->get_meta('_gastronom_cash_stock_kg', true);
@@ -100,7 +110,7 @@ add_filter('woocommerce_order_hold_stock_minutes', static function ($minutes, $o
 
 add_filter('woocommerce_query_for_reserved_stock', static function ($query, $product, $exclude) {
     $held=gor_held_quantity((int)$product, (int)$exclude);
-    return $held ? 'SELECT COALESCE(('.$query.'), 0) + '.(int)$held : $query;
+    return $held ? 'SELECT COALESCE(('.$query.'), 0) + '.number_format($held, 3, '.', '') : $query;
 }, PHP_INT_MAX, 3);
 
 foreach (['woocommerce_checkout_order_created','woocommerce_store_api_checkout_order_processed'] as $hook) {

@@ -1,0 +1,1 @@
+Read Downloads/handoff.zip workflow and issue notes. Pulled origin/main into a dedicated worktree. Reconciled the six differing files from a read-only copy of the running review plugin before any functional edits. Includes bulk vs piece handling, stock and transport changes. No deployment.
