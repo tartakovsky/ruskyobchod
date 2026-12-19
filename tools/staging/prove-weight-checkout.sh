@@ -30,6 +30,9 @@ proof(!wp_using_ext_object_cache() && '0'===$wpdb->get_var("SELECT COUNT(*) FROM
 remove_all_actions('shutdown');
 register_shutdown_function(function(){ $err=error_get_last(); if($err&&$err['type']===E_ERROR) echo 'shutdown '.substr($err['message'],0,115)."\n"; });
 
+proof(has_action('woocommerce_checkout_order_processed','gastronom_prepare_checkout_processed_preorder')===false
+    && has_action('wp_ajax_gastronom_confirm_weight','gastronom_handle_weight_confirmation_ajax')===false,
+    'legacy checkout and AJAX are inactive');
 proof(gor_is_sandbox() && !defined('GASTRONOM_REVIEW_LIVE') && class_exists('Dotypos'),'sandbox');
 proof(class_exists('WC_Order') && get_option('woocommerce_custom_orders_table_enabled')==='yes', 'HPOS');
 foreach (['woocommerce_can_reduce_order_stock','woocommerce_can_restore_order_stock'] as $hook) {

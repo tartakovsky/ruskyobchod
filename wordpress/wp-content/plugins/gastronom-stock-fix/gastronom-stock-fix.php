@@ -1433,7 +1433,6 @@ function gastronom_prepare_checkout_processed_preorder($order_id, $posted_data, 
     gastronom_send_preorder_created_emails($order);
 }
 }
-add_action('woocommerce_checkout_order_processed', 'gastronom_prepare_checkout_processed_preorder', 20, 3);
 
 if (!function_exists('gastronom_register_await_weight_status')) {
 function gastronom_register_await_weight_status(): void {
@@ -1769,7 +1768,6 @@ function gastronom_render_inline_weight_panel($order): void {
     echo '</div>';
 }
 }
-add_action('woocommerce_admin_order_data_after_order_details', 'gastronom_render_inline_weight_panel');
 
 if (!function_exists('gastronom_handle_weight_confirmation_ajax')) {
 function gastronom_handle_weight_confirmation_ajax(): void {
@@ -1778,4 +1776,13 @@ function gastronom_handle_weight_confirmation_ajax(): void {
     }
 }
 }
-add_action('wp_ajax_gastronom_confirm_weight', 'gastronom_handle_weight_confirmation_ajax');
+
+// Register the former workflow only when Order Review is unavailable.
+add_action('plugins_loaded', static function (): void {
+    if (function_exists('gor_weight_payable')) {
+        return;
+    }
+    add_action('woocommerce_checkout_order_processed', 'gastronom_prepare_checkout_processed_preorder', 20, 3);
+    add_action('woocommerce_admin_order_data_after_order_details', 'gastronom_render_inline_weight_panel');
+    add_action('wp_ajax_gastronom_confirm_weight', 'gastronom_handle_weight_confirmation_ajax');
+}, 20);

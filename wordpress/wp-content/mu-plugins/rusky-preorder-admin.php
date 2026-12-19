@@ -572,7 +572,9 @@ function rpa_render_weight_confirmation_metabox($order_or_post): void {
 
 function rpa_register_admin_weight_panel(): void {
     remove_action('woocommerce_admin_order_data_after_order_details', 'gastronom_render_inline_weight_panel');
-    add_action('add_meta_boxes', 'rpa_add_weight_confirmation_meta_box', 50);
+    if (!function_exists('gor_weight_payable')) {
+        add_action('add_meta_boxes', 'rpa_add_weight_confirmation_meta_box', 50);
+    }
     add_filter('woocommerce_hidden_order_itemmeta', 'rpa_hidden_order_itemmeta', 20);
     add_action('woocommerce_after_order_itemmeta', 'rpa_render_admin_order_item_summary', 20, 3);
 }
