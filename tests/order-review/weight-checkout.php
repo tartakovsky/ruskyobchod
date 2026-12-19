@@ -102,4 +102,40 @@ foreach (['cod','woocommerce_payments'] as $method) {
     $r=api_full($w,'approve',['dispatch_date'=>$date]);
     assert_full(!is_wp_error($r) && $r['state']['status']==='approved', "$method separate final approval");
     assert_full(is_wp_error(api_full($w,'edit')), "$method final approval locks editor");
+    $number->setValue($entity,(string)$w->get_id());
+    $amount=$card ? 24.0 : 24.5;
+    $shipment=gor_packeta_payload(['weight'=>2.25,'cod'=>99,'value'=>99],$entity);
+    assert_full((float)$shipment['cod']===($card?0.0:$amount) && (float)$shipment['value']===$amount && $shipment['weight']===2.25, "$method Packeta exact final value, COD and independent parcel weight");
+    $glsOrder=(new GLS_Shipping_API_Data($w->get_id()))->generate_post_fields()['ParcelList'][0];
+    assert_full((float)($glsOrder['CODAmount']??0)===($card?0.0:$amount) && (float)$glsOrder['Content']===$amount, "$method GLS uses the same reviewed total and COD");
+    $plan=wc_get_order($w->get_id())->get_meta('_gor_plan');
+    assert_full($plan['stock_milliunits'][99011]===($card?820:840) && $plan['total_cents']===(int)round($amount*100), "$method POS plan has exact mass and amount");
 }
+
+// Gross catalog prices and tax based on store address, as on the shop.
+// Synthetic tax rate for rounding coverage, not a catalog tax assignment.
+update_option('woocommerce_calc_taxes','yes');
+update_option('woocommerce_prices_include_tax','yes');
+update_option('woocommerce_tax_based_on','base');
+update_option('woocommerce_default_country','SK');
+WC_Tax::_insert_tax_rate(['tax_rate_country'=>'SK','tax_rate'=>'19.0000','tax_rate_name'=>'TEST','tax_rate_priority'=>1,'tax_rate_shipping'=>0,'tax_rate_class'=>'']);
+$taxOrder=wc_create_order();
+$taxOrder->set_currency('EUR');
+$taxOrder->set_payment_method('woocommerce_payments');
+$taxOrder->set_billing_email('tax@example.invalid');
+$taxOrder->set_prices_include_tax(true);
+$taxOrder->update_meta_data('_gor_weight_checkout','woocommerce_payments');
+$taxItem=$taxOrder->add_product($pack,1);
+$line=$taxOrder->get_item($taxItem);
+foreach (['_gastronom_weight_preorder'=>'yes','_gastronom_weight_min_kg'=>.35,'_gastronom_weight_max_kg'=>.45,'_gastronom_price_per_kg'=>25] as $k=>$v) { $line->update_meta_data($k,$v); }
+$line->save();
+$taxOrder->calculate_totals(true);
+$taxOrder->update_status('on-hold');
+api_full($taxOrder,'edit');
+$taxInput=['quote'=>['lines'=>[['key'=>'item-'.$taxItem,'quantity'=>'0.421','price'=>'25','product_id'=>$pack->get_id()]]]];
+$taxSave=api_full($taxOrder,'save',$taxInput);
+assert_full(!is_wp_error($taxSave) && $taxSave['state']['quote']['lines'][0]['total']===1053,'421 g at 25 EUR/kg rounds half a cent up');
+$taxProposal=api_full($taxOrder,'proposal');
+if(is_wp_error($taxProposal))throw new Exception($taxProposal->get_error_message());
+$taxFresh=wc_get_order($taxOrder->get_id());
+assert_full((float)$taxFresh->get_total()===10.53 && (float)$taxFresh->get_total_tax()===1.68 && $taxFresh->needs_payment(),'Woo order-pay keeps gross 10.53 including 1.68 test tax');
