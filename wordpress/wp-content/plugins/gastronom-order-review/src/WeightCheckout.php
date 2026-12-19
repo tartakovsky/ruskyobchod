@@ -153,6 +153,9 @@ function gor_prepare_weight_payment(WC_Order $order, array &$s): void {
 
 add_action('woocommerce_before_pay_action', static function ($order) {
     if (!$order->get_meta('_gor_weight_checkout')) { return; }
+    // WC_Form_Handler::pay_action checks terms immediately after this hook.
+    // Let Woo show its validation error without starting or clearing a payment.
+    if (!empty($_POST['terms-field']) && empty($_POST['terms'])) { return; }
     $lock = '_gor_lock_'.$order->get_id();
     $valid = false;
     if (add_option($lock, time(), '', false)) {

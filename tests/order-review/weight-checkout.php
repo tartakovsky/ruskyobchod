@@ -70,7 +70,25 @@ foreach (['cod','woocommerce_payments'] as $method) {
         assert_full(is_wp_error(api_full($w,'agree',['consent_channel'=>'phone'])), 'no manual card consent');
         assert_full(is_wp_error(api_full($w,'payment',['amount'=>'24.50','reference'=>'test'])), 'no manual card payment');
         $oldKey=$w->get_order_key();
-        api_full($w,'edit');
+        global $wp;
+        $saved=[$_GET,$_POST,$_REQUEST,$wp->query_vars];
+        $wp->query_vars['order-pay']=$w->get_id();
+        $_GET['key']=$oldKey;
+        $_POST=['woocommerce_pay'=>'1','payment_method'=>$method,'terms-field'=>'1'];
+        $_REQUEST['woocommerce-pay-nonce']=wp_create_nonce('woocommerce-pay');
+        wc_clear_notices();
+        $level=ob_get_level();
+        $calls=did_action('woocommerce_before_pay_action');
+        WC_Form_Handler::pay_action();
+        while (ob_get_level()>$level) { ob_end_clean(); }
+        [$_GET,$_POST,$_REQUEST,$wp->query_vars]=$saved;
+        assert_full(did_action('woocommerce_before_pay_action')===$calls+1 && wc_notice_count('error')===1,
+            'native order-pay rejects unchecked terms');
+        wc_clear_notices();
+        $w=wc_get_order($w->get_id());
+        assert_full(!$w->get_meta('_gor_payment_revision') && !$w->is_paid() && $w->needs_payment()
+            && gor_state($w)['status']==='awaiting', 'terms error leaves unpaid proposal open for retry');
+        assert_full(!is_wp_error(api_full($w,'edit')), 'terms error does not block administrator edits');
         assert_full(!wc_get_order($w->get_id())->needs_payment(), 'editing blocks previous payment link');
         $input['quote']['lines'][0]['quantity']='0.820';
         api_full($w,'save',$input);
@@ -79,8 +97,14 @@ foreach (['cod','woocommerce_payments'] as $method) {
         assert_full(!is_wp_error($next) && $w->get_order_key()!==$oldKey && $w->needs_payment()
             && (float)$w->get_total()===24.0, 'new proposal invalidates previous native payment URL and recalculates');
         $_POST['payment_method']=$method;
+        $_POST['terms-field']='1';
+        $_POST['terms']='on';
         do_action('woocommerce_before_pay_action',$w);
-        unset($_POST['payment_method']);
+        unset($_POST['terms']);
+        do_action('woocommerce_before_pay_action',$w);
+        unset($_POST['payment_method'],$_POST['terms-field']);
+        assert_full((int)wc_get_order($w->get_id())->get_meta('_gor_payment_revision')===gor_state($w)['revision'],
+            'unchecked duplicate cannot clear an existing payment revision');
         assert_full(is_wp_error(api_full($w,'edit')), 'payment in flight freezes the revision');
         $w->update_status('failed');
         $w=wc_get_order($w->get_id());
