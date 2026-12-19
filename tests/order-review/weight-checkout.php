@@ -163,3 +163,64 @@ $taxProposal=api_full($taxOrder,'proposal');
 if(is_wp_error($taxProposal))throw new Exception($taxProposal->get_error_message());
 $taxFresh=wc_get_order($taxOrder->get_id());
 assert_full((float)$taxFresh->get_total()===10.53 && (float)$taxFresh->get_total_tax()===1.68 && $taxFresh->needs_payment(),'Woo order-pay keeps gross 10.53 including 1.68 test tax');
+
+// Two independent weighed lines, then abandonment and cancellation before capture.
+$second=new WC_Product_Simple();
+$second->set_name('Second pack');
+$second->set_regular_price('16');
+$second->set_manage_stock(true);
+$second->set_stock_quantity(8);
+foreach (['_gastronom_weight_preorder'=>'yes','_gastronom_weight_preorder_min_kg'=>.35,
+    '_gastronom_weight_preorder_max_kg'=>.50,'_gastronom_cash_stock_kg'=>4,'_dotypos_id'=>99012] as $k=>$v) {
+    $second->update_meta_data($k,$v);
+}
+$second->save();
+$multi=make_order([$pack,$second]);
+$multi->set_payment_method('woocommerce_payments');
+$multi->update_meta_data('_gor_weight_checkout','woocommerce_payments');
+$multi->set_prices_include_tax(true);
+$lines=[];
+foreach ($multi->get_items() as $id=>$item) {
+    $first=$item->get_product_id()===$pack->get_id();
+    $rate=$first?25:16;
+    foreach (['_gastronom_weight_preorder'=>'yes','_gastronom_weight_min_kg'=>.35,
+        '_gastronom_weight_max_kg'=>$first ? .45 : .50,'_gastronom_price_per_kg'=>$rate] as $k=>$v) {
+        $item->update_meta_data($k,$v);
+    }
+    $item->save();
+    $lines[]=['key'=>'item-'.$id,'quantity'=>$first?'0.452':'0.498','price'=>(string)$rate,
+        'product_id'=>$item->get_product_id(),'ordered_units'=>1,'weight_confirmed'=>true];
+}
+$multi->calculate_totals(true);
+$multi->update_status('on-hold');
+api_full($multi,'edit');
+$multiSave=api_full($multi,'save',['quote'=>['lines'=>$lines]]);
+if (is_wp_error($multiSave)) { throw new Exception($multiSave->get_error_message()); }
+$holds=gor_hold_book()[$multi->get_id()];
+assert_full($holds[$pack->get_id()]['milli']===452 && $holds[$second->get_id()]['milli']===498,
+    'two packs reserve each actual weight independently');
+$sent=api_full($multi,'proposal');
+if (is_wp_error($sent)) { throw new Exception($sent->get_error_message()); }
+$multi=wc_get_order($multi->get_id());
+assert_full(count($multi->get_items())===2 && (float)$multi->get_total()===22.77,
+    'two packs gross 11.30 plus 7.97 plus 3.50 shipping');
+$busyKey='_gor_lock_'.$multi->get_id();
+assert_full(add_option($busyKey,time(),'',false),'simulate another writer holding order lock');
+try {
+    $busy=api_full($multi,'edit');
+    assert_full(is_wp_error($busy) && $busy->get_error_code()==='gor_busy'
+        && wc_get_order($multi->get_id())->needs_payment(), 'concurrent edit rejected without changing proposal');
+} finally { delete_option($busyKey); }
+assert_full($multi->needs_payment() && $multi->get_checkout_payment_url() && !$multi->get_meta('_gor_payment_revision')
+    && !is_wp_error(api_full($multi,'edit')), 'abandonment before POST leaves proposal editable');
+$multi=wc_get_order($multi->get_id());
+$resend=api_full($multi,'save',['quote'=>['lines'=>$lines]]);
+if (is_wp_error($resend)) { throw new Exception($resend->get_error_message()); }
+$sent=api_full($multi,'proposal');
+$multi=wc_get_order($multi->get_id());
+assert_full(!is_wp_error($sent) && $multi->needs_payment(),'republished proposal awaits payment before cancellation');
+$multi->update_status('cancelled');
+$multi=wc_get_order($multi->get_id());
+assert_full(!isset(gor_hold_book()[$multi->get_id()]) && !$multi->needs_payment()
+    && !$multi->get_meta('_gor_sandbox_effects'), 'cancelled two-pack proposal releases both holds without POS');
+assert_full(isset(gor_hold_book()[$taxFresh->get_id()]),'cancellation leaves unrelated order hold intact');

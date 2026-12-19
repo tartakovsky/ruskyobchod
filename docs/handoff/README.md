@@ -4,6 +4,8 @@ Start here.
 
 This folder exists because the live site was edited for weeks like a group project done in a moving car. Some of the changes fixed real problems. Some of them also created new ones. The next agent should not have to rediscover that from scratch.
 
+[Весовые заказы, состояние после установки и приоритеты проверки оплаты — 19.12.2026](2026-12-19-weight-audit.md)
+
 ## Reading order
 
 1. `01-agent-git-workflow.md`
