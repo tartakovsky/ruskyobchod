@@ -109,6 +109,29 @@ foreach (['cod','woocommerce_payments'] as $method) {
         $w->update_status('failed');
         $w=wc_get_order($w->get_id());
         assert_full(gor_state($w)['status']==='awaiting' && $w->needs_payment() && isset(gor_hold_book()[$w->get_id()]),'failed payment retains hold and permits retry');
+        assert_full(apply_filters('woocommerce_cancel_unpaid_order',true,$w)===false,
+            'pending payment with a review reservation is not expired by the standard cart timeout');
+        assert_full(apply_filters('woocommerce_cancel_unpaid_order',true,new WC_Order())===true,
+            'ordinary unpaid orders retain WooCommerce expiration');
+        for ($attempt=2; $attempt<=3; $attempt++) {
+            $_POST['payment_method']=$method;
+            $_POST['terms-field']='1';
+            do_action('woocommerce_before_pay_action',$w);
+            assert_full(wc_get_order($w->get_id())->has_status('failed'), 'unchecked retry does not change previous failure');
+            $_POST['terms']='on';
+            do_action('woocommerce_before_pay_action',$w);
+            unset($_POST['payment_method'],$_POST['terms-field'],$_POST['terms']);
+            $w=wc_get_order($w->get_id());
+            assert_full($w->has_status('pending') && $w->needs_payment()
+                && !apply_filters('woocommerce_cancel_unpaid_order',true,$w)
+                && isset(gor_hold_book()[$w->get_id()]), "retry $attempt preserves pending payment and stock");
+            assert_full(is_wp_error(api_full($w,'edit')) && is_wp_error(api_full($w,'cancel_edit')),
+                "retry $attempt freezes current proposal until payment result");
+            if ($attempt===2) {
+                $w->update_status('failed');
+                $w=wc_get_order($w->get_id());
+            }
+        }
         $w->payment_complete('sandbox-charge-123');
         $w=wc_get_order($w->get_id());
         $s=gor_state($w);

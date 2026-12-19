@@ -152,6 +152,8 @@ function gor_api(WP_REST_Request $request, ?array $customerConsent = null) {
     // add_option is unique at the database level; a crashed request is fail-closed for manual recovery.
     if (!add_option($lock, time(), '', false)) { return new WP_Error('gor_busy', 'Другая операция выполняется. Обновите страницу; при длительной блокировке нужна проверка журнала.', ['status' => 409]); }
     try {
+        // A payment retry may have changed both the status and the revision before we acquired the lock.
+        $order = wc_get_order((int) $request['id']);
         $order->read_meta_data(true);
         $state = gor_state($order);
         if ($customerConsent !== null) {

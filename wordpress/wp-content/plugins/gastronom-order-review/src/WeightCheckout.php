@@ -151,6 +151,13 @@ function gor_prepare_weight_payment(WC_Order $order, array &$s): void {
     }
 }
 
+// A retry can outlive the stock timeout of the original checkout.
+// The review ledger owns its reservation until the payment result is known.
+add_filter('woocommerce_cancel_unpaid_order', static function ($cancel, $order) {
+    return $order->get_meta('_gor_weight_checkout') && $order->get_meta('_gor_payment_revision')
+        ? false : $cancel;
+}, PHP_INT_MAX, 2);
+
 add_action('woocommerce_before_pay_action', static function ($order) {
     if (!$order->get_meta('_gor_weight_checkout')) { return; }
     // WC_Form_Handler::pay_action checks terms immediately after this hook.
@@ -162,11 +169,16 @@ add_action('woocommerce_before_pay_action', static function ($order) {
         try {
             $fresh = wc_get_order($order->get_id());
             $s = gor_state($fresh);
-            $valid = hash_equals($fresh->get_order_key(), $order->get_order_key())
+            $valid = $fresh->get_status() === $order->get_status()
+                && hash_equals($fresh->get_order_key(), $order->get_order_key())
                 && gor_weight_payable($fresh, $s) && ($_POST['payment_method'] ?? '') === $fresh->get_payment_method();
             if ($valid) {
                 $fresh->update_meta_data('_gor_payment_revision', $s['revision']);
                 $fresh->save_meta_data();
+                // Do not carry the previous attempt's failed status into a new payment.
+                if ($fresh->has_status('failed')) {
+                    $valid = $order->update_status('pending') && wc_get_order($order->get_id())->has_status('pending');
+                }
             }
         } finally { delete_option($lock); }
     }

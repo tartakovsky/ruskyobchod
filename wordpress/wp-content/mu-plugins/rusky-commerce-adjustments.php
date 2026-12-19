@@ -315,13 +315,18 @@ add_filter('woocommerce_gateway_title', function($title, $gateway_id) {
     return rca_localize_label((string) $title);
 }, 10, 2);
 
-add_filter('woocommerce_gateway_description', function($description, $gateway_id) {
+function gastronom_gateway_description($description, $gateway_id) {
     $lang = rca_current_lang();
 
     if ($gateway_id === 'cod') {
-        return $lang === 'ru'
+        $fee = $lang === 'ru'
             ? 'К заказу будет добавлена доплата за наложенный платёж 2,00 €.'
             : 'K objednávke bude pripočítaný poplatok za dobierku vo výške 2,00 €.';
+        if (function_exists('gor_weight_payable') && function_exists('rpsf_has_preorder_checkout_cart')
+            && rpsf_has_preorder_checkout_cart() && $description !== '') {
+            return $description . ' ' . $fee;
+        }
+        return $fee;
     }
 
     if ($gateway_id === 'bacs') {
@@ -331,7 +336,8 @@ add_filter('woocommerce_gateway_description', function($description, $gateway_id
     }
 
     return $description;
-}, 20, 2);
+}
+add_filter('woocommerce_gateway_description', 'gastronom_gateway_description', 20, 2);
 
 function rca_render_checkout_payment_refresh_script(): void {
     if (!is_checkout()) {
@@ -552,26 +558,6 @@ add_action('woocommerce_admin_order_data_after_shipping_address', 'rca_render_pi
 if (!function_exists('gastronom_add_cod_fee')) {
     function gastronom_add_cod_fee(): void {
         rca_add_cod_fee();
-    }
-}
-
-if (!function_exists('gastronom_gateway_description')) {
-    function gastronom_gateway_description($description, $id) {
-        $lang = rca_current_lang();
-
-        if ($id === 'cod') {
-            return $lang === 'ru'
-                ? 'К заказу будет добавлена доплата за наложенный платёж 2,00 €.'
-                : 'K objednávke bude pripočítaný poplatok za dobierku vo výške 2,00 €.';
-        }
-
-        if ($id === 'bacs') {
-            return $lang === 'ru'
-                ? 'Оплатите заказ прямым банковским переводом на наш счёт. Заказ будет обработан после поступления оплаты.'
-                : 'Zaplaťte priamym prevodom na náš bankový účet. Objednávka bude spracovaná po prijatí platby.';
-        }
-
-        return $description;
     }
 }
 

@@ -356,8 +356,8 @@ function gastronom_add_cod_fee(): void {
         WC()->cart->add_fee(gastronom_cod_fee_label(), 2.00, false);
     }
 }
-}
 add_action('woocommerce_cart_calculate_fees', 'gastronom_add_cod_fee');
+}
 
 if (!function_exists('gastronom_gateway_description')) {
 function gastronom_gateway_description($description, $id) {
@@ -385,8 +385,8 @@ function gastronom_gateway_description($description, $id) {
     }
     return $description;
 }
-}
 add_filter('woocommerce_gateway_description', 'gastronom_gateway_description', 10, 2);
+}
 
 if (!function_exists('gastronom_render_checkout_payment_refresh_script')) {
 function gastronom_render_checkout_payment_refresh_script(): void {
