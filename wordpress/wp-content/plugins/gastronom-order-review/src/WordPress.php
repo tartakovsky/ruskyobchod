@@ -338,9 +338,12 @@ add_action('edit_form_top', static function ($view): void {
     $post->post_title = (gor_admin_language() === 'ru' ? 'Заказ №' : 'Objednávka č. ') . $order->get_order_number();
 });
 
-// Payment receipt remains recorded by WooCommerce, but its automatic stock effects do not run.
-add_filter('woocommerce_can_reduce_order_stock', static function ($allow, $order) { return gor_managed($order) ? false : $allow; }, PHP_INT_MAX, 2);
-add_filter('woocommerce_can_restore_order_stock', static function ($allow, $order) { return gor_managed($order) ? false : $allow; }, PHP_INT_MAX, 2);
+// The persistent MU guard owns these hooks, including during rollback.
+if (!function_exists('grg_managed')) {
+    foreach (['woocommerce_can_reduce_order_stock', 'woocommerce_can_restore_order_stock'] as $hook) {
+        add_filter($hook, static function ($allow, $order) { return gor_managed($order) ? false : $allow; }, PHP_INT_MAX, 2);
+    }
+}
 add_filter('wc_order_is_editable', static function ($allow, $order) { return gor_managed($order) ? false : $allow; }, PHP_INT_MAX, 2);
 
 // Keep receipt acknowledgement distinct from the final confirmation.

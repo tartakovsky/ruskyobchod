@@ -1,12 +1,7 @@
 <?php
 /**
  * Plugin Name: Rusky Weight Preorder
- * Description: Extraction-ready preorder core for variable-weight products.
- *
- * Scaffold status:
- * - local hardening surface only
- * - no live hook registration yet
- * - uses `rwp_*` names to avoid collisions with current `gastronom_*` ownership
+ * Description: Weight catalog rules and legacy order handling.
  */
 
 if (!defined('ABSPATH')) {
@@ -47,6 +42,11 @@ function rwp_price_per_kg($product_id): float {
     return (float) wc_get_price_to_display($product, ['qty' => 1]);
 }
 
+function rwp_review_managed($order): bool {
+    return function_exists('grg_managed') ? grg_managed($order)
+        : (function_exists('gor_managed') && gor_managed($order));
+}
+
 function rwp_reserved_qty($product_id, $exclude_order_id = 0): int {
     $product_id = (int) $product_id;
     $exclude_order_id = (int) $exclude_order_id;
@@ -66,7 +66,7 @@ function rwp_reserved_qty($product_id, $exclude_order_id = 0): int {
         if (!$order instanceof WC_Order) {
             continue;
         }
-        if (((function_exists('grg_managed') && grg_managed($order)) || (function_exists('gor_managed') && gor_managed($order)))) { continue; }
+        if (rwp_review_managed($order)) { continue; }
         if ($exclude_order_id > 0 && (int) $order->get_id() === $exclude_order_id) {
             continue;
         }
@@ -149,7 +149,7 @@ function rwp_item_is_confirmed($item): bool {
 }
 
 function rwp_normalize_order_state($order): void {
-    if (((function_exists('grg_managed') && grg_managed($order)) || (function_exists('gor_managed') && gor_managed($order)))) { return; }
+    if (rwp_review_managed($order)) { return; }
     if (is_numeric($order)) {
         $order = wc_get_order($order);
     }
@@ -225,7 +225,7 @@ function rwp_order_requires_confirmation($order): bool {
         $order = wc_get_order($order);
     }
 
-    if (!$order instanceof WC_Order) {
+    if (!$order instanceof WC_Order || rwp_review_managed($order)) {
         return false;
     }
 
@@ -245,7 +245,7 @@ function rwp_reserve_site_stock($order): void {
     if (!$order instanceof WC_Order) {
         return;
     }
-    if (((function_exists('grg_managed') && grg_managed($order)) || (function_exists('gor_managed') && gor_managed($order)))) { return; }
+    if (rwp_review_managed($order)) { return; }
     if ($order->get_meta('_gastronom_preorder_site_reserved', true) === 'yes') {
         return;
     }
@@ -279,7 +279,7 @@ function rwp_restore_site_stock($order): void {
     if (!$order instanceof WC_Order) {
         return;
     }
-    if (((function_exists('grg_managed') && grg_managed($order)) || (function_exists('gor_managed') && gor_managed($order)))) { return; }
+    if (rwp_review_managed($order)) { return; }
     if ($order->get_meta('_gastronom_preorder_site_reserved', true) !== 'yes') {
         return;
     }
@@ -318,15 +318,10 @@ function rwp_can_reduce_order_stock($can_reduce, $order) {
 }
 
 function rwp_can_restore_order_stock($can_restore, $order) {
-    if (rwp_order_has_preorder_weight($order)) {
-        return false;
-    }
-
-    return $can_restore;
+    return rwp_can_reduce_order_stock($can_restore, $order);
 }
 
 function rwp_prepare_checkout_processed_order($order_id, $posted_data, $order): void {
-    if (((function_exists('grg_managed') && grg_managed($order)) || (function_exists('gor_managed') && gor_managed($order)))) { return; }
     if (!$order instanceof WC_Order || !rwp_order_requires_confirmation($order)) {
         return;
     }

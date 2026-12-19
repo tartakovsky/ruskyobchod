@@ -8,6 +8,10 @@ set_current_screen('shop_order');
 wp_set_current_user(1);
 $checks=0;
 function assert_full($ok,$name){global $checks;if(!$ok)throw new Exception('FAIL '.$name);$checks++;echo "PASS $name\n";}
+foreach (['woocommerce_can_reduce_order_stock','woocommerce_can_restore_order_stock'] as $hook) {
+    $owners=$GLOBALS['wp_filter'][$hook]->callbacks[PHP_INT_MAX] ?? [];
+    assert_full(count($owners)===1 && function_exists('grg_managed'), "one persistent guard for $hook");
+}
 assert_full(function_exists('gor_api'),'plugin loaded on real WordPress');
 echo 'Storage: '.(Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled()?'HPOS':'posts')."\n";
 update_option('woocommerce_currency','EUR');

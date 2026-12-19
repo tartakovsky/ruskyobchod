@@ -1,12 +1,7 @@
 <?php
 /**
  * Plugin Name: Rusky Preorder Notifications
- * Description: Extraction-ready preorder notification and transition helpers.
- *
- * Scaffold status:
- * - local hardening surface only
- * - no live hook registration yet
- * - uses `rpn_*` names to avoid collisions with current `gastronom_*` ownership
+ * Description: Notifications for orders outside Gastronom Order Review.
  */
 
 if (!defined('ABSPATH')) {
@@ -17,14 +12,18 @@ function rpn_get_order_item_gross_total(WC_Order_Item_Product $item): float {
     return (float) $item->get_total() + (float) $item->get_total_tax();
 }
 
+// All legacy mail and status transitions share the same order boundary.
+function rpn_legacy_order($order): ?WC_Order {
+    if (is_numeric($order)) { $order = wc_get_order($order); }
+    if (!$order instanceof WC_Order) { return null; }
+    $managed = function_exists('grg_managed') ? grg_managed($order)
+        : (function_exists('gor_managed') && gor_managed($order));
+    return $managed ? null : $order;
+}
+
 function rpn_send_preorder_created_emails($order): void {
-    if (((function_exists('grg_managed') && grg_managed($order)) || (function_exists('gor_managed') && gor_managed($order)))) { return; }
-    if (is_numeric($order)) {
-        $order = wc_get_order($order);
-    }
-    if (!$order instanceof WC_Order) {
-        return;
-    }
+    $order = rpn_legacy_order($order);
+    if (!$order) { return; }
     if (!function_exists('gastronom_order_requires_weight_confirmation') || !gastronom_order_requires_weight_confirmation($order)) {
         return;
     }
@@ -52,12 +51,8 @@ function rpn_send_preorder_created_emails($order): void {
 }
 
 function rpn_send_weight_confirmation_email($order): void {
-    if (is_numeric($order)) {
-        $order = wc_get_order($order);
-    }
-    if (!$order instanceof WC_Order) {
-        return;
-    }
+    $order = rpn_legacy_order($order);
+    if (!$order) { return; }
     if ($order->get_meta('_gastronom_weight_confirmation_email_sent_at', true) !== '') {
         return;
     }
@@ -181,12 +176,8 @@ function rpn_send_weight_confirmation_email($order): void {
 }
 
 function rpn_mark_weight_confirmed_order_ready($order, bool $send_email = true): void {
-    if (is_numeric($order)) {
-        $order = wc_get_order($order);
-    }
-    if (!$order instanceof WC_Order) {
-        return;
-    }
+    $order = rpn_legacy_order($order);
+    if (!$order) { return; }
     if ($order->get_meta('_gastronom_weight_confirmation_processed_at', true) !== '') {
         return;
     }
